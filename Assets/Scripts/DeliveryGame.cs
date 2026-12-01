@@ -35,7 +35,7 @@ public class DeliveryGame : MonoBehaviour
 
     // ===== Firebase (10강: 게스트 로그인 + 점수 저장) =====
     // 데이터베이스 주소 (끝에 / 없이)와 웹 API 키. API 키는 비밀번호가 아니라 프로젝트 꼬리표 (강의노트 2.6)
-    const string FirebaseUrl = "https://networkprog2026-e1a48-default-rtdb.asia-southeast1.firebasedatabase.app";
+    public const string FirebaseUrl = "https://networkprog2026-e1a48-default-rtdb.asia-southeast1.firebasedatabase.app";
     const string ApiKey = "AIzaSyBTLtYqTlL4sH4VgGyye-fhfbDL9yQsk1k";
     // 로그인 결과. static이라 어디서든 DeliveryGame.Uid 로 읽을 수 있음
     public static string Uid = "", IdToken = "", GuestName = "";
@@ -45,7 +45,7 @@ public class DeliveryGame : MonoBehaviour
     const int NameMax = 10;          // 이름 최대 글자 수
 
     const string BestKey = "BestScoreV2"; // 점수 공식이 바뀌어서 예전 최고 기록과 따로 저장
-    const string GameVersion = "v2.2";  // 화면 아래 가운데에 표시되는 버전 (빌드할 때마다 올리기)
+    const string GameVersion = "v2.3";  // 화면 아래 가운데에 표시되는 버전 (빌드할 때마다 올리기)
     const int MaxOrders = 2;         // 동시에 뜨는 배송지 최대 개수
     const float MapHalfW = 12f;      // 맵 절반 너비. 화면 약 3장 폭 (넓히거나 좁히려면 이 값만 바꾸면 됨)
 
@@ -91,6 +91,13 @@ public class DeliveryGame : MonoBehaviour
     Text scoreText, timeText, infoText, hintText, resultText, starText;
     Image deliverImg;
     GameObject resultPanel, startPanel, loginPanel;
+    GameObject doubleButton;          // 결과 화면의 '광고 보고 점수 2배' 버튼 (11강 실습 5)
+    bool doubled;                     // 이번 판에 2배 보상을 받았는가 (한 판에 한 번)
+
+    // ===== 광고 (11강) =====
+    static int playCount;             // 다시 하기를 누른 횟수
+    static float lastAdTime = -999f;  // 마지막 전면 광고를 띄운 시각
+    public float adCooldown = 30f;    // 전면 광고 사이의 최소 간격(초). 테스트할 때는 Play 중 Inspector에서 10으로
     Text startBestText, rankText, loginStatus, userText;
     InputField nameInput;
     CanvasScaler uiScaler;
@@ -150,6 +157,11 @@ public class DeliveryGame : MonoBehaviour
         font = Resources.Load<Font>("GameFont");
         if (font == null) font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Arial" }, 32);
         if (spriteMat == null) EnsureGlobalLight();
+
+        // 11강: 더미 광고와 광고 횟수 기록. 씬에 미리 넣어 두었으면 그것을 쓰고, 없으면 여기서 만든다
+        if (FindFirstObjectByType<DummyAds>() == null) new GameObject("DummyAds").AddComponent<DummyAds>();
+        if (FindFirstObjectByType<AdStats>() == null) new GameObject("AdStats").AddComponent<AdStats>();
+        DummyAds.labelFont = font;    // 광고 화면 글자도 한글 글꼴로 (웹 빌드에서 네모로 깨지지 않게)
 
         LoadArt();
         BuildWorld();
@@ -429,8 +441,41 @@ public class DeliveryGame : MonoBehaviour
         return n.Length == 0 ? "익명" : n;
     }
 
+    // 다시 하기 (11강 실습 2, 4, 14): 조건을 모두 만족할 때만 전면 광고를 띄우고, 닫히면 Restart
+    public void RestartWithAd()
+    {
+        playCount++;
+        bool enoughPlays = playCount >= 2;                                       // 첫 판 뒤에는 띄우지 않음
+        bool enoughTime = Time.realtimeSinceStartup - lastAdTime > adCooldown;   // 마지막 광고 뒤 일정 시간
+        if (enoughPlays && enoughTime && DummyAds.Instance.IsInterstitialReady())
+        {
+            lastAdTime = Time.realtimeSinceStartup;
+            AdStats.Instance.Count("interstitial");
+            DummyAds.Instance.ShowInterstitial(Restart);   // 괄호 없음: 광고가 닫히면 부를 함수를 넘김
+        }
+        else Restart();                                    // 광고가 없거나 조건이 안 맞으면 바로 다음 판
+    }
+
+    // 보상형 광고 (11강 실습 6): 버튼을 눌렀을 때만 시작
+    public void WatchAdForDouble()
+    {
+        if (doubled) return;
+        DummyAds.Instance.ShowRewarded(OnRewardClosed);
+    }
+
+    void OnRewardClosed(bool earned)
+    {
+        if (!earned || doubled) return;   // 중간에 닫았으면 보상 없음, 두 번 오면 한 번만
+        doubled = true;
+        doubleButton.SetActive(false);    // 한 판에 한 번만
+        AdStats.Instance.Count("rewarded");
+        score *= 2;
+        EndGame();                        // 최고 점수 비교, 표시, 서버 저장을 다시
+    }
+
     void Restart()
     {
+        doubled = false;
         foreach (var c in cars) Destroy(c.t.gameObject);
         cars.Clear();
         score = success = fail = combo = maxCombo = 0;
@@ -589,8 +634,12 @@ public class DeliveryGame : MonoBehaviour
     {
         if (!playing)
         {
+            if (Time.timeScale == 0f) return;   // 광고가 떠 있는 동안에는 키 입력 무시
             // 이름 입력 중에 R을 쳐도 게임이 시작되지 않게
-            if (RestartKey() && !loginPanel.activeSelf && (nameInput == null || !nameInput.isFocused)) StartGame();
+            if (RestartKey() && !loginPanel.activeSelf && (nameInput == null || !nameInput.isFocused))
+            {
+                if (resultPanel.activeSelf) RestartWithAd(); else StartGame();
+            }
             return;
         }
 
@@ -684,6 +733,9 @@ public class DeliveryGame : MonoBehaviour
         if (uiScaler != null) uiScaler.matchWidthOrHeight = Screen.width > Screen.height ? 1f : 0.5f;
         // 버전 글자는 결과 카드와 겹치지 않게, 결과 화면에서는 숨긴다
         if (verText != null && resultPanel != null) verText.enabled = !resultPanel.activeSelf;
+        // 결과 화면에 있는 동안 광고가 준비되거나 없어지면 2배 버튼도 따라서 켜고 끈다 (실습 8)
+        if (doubleButton != null && resultPanel != null && resultPanel.activeSelf && DummyAds.Instance != null)
+            doubleButton.SetActive(!doubled && DummyAds.Instance.IsRewardedReady());
 
         if (cam == null || player == null) return;
         viewHalf = cam.orthographicSize * cam.aspect;
@@ -792,9 +844,10 @@ public class DeliveryGame : MonoBehaviour
             "배송 성공  " + success + "건\n" +
             "배송 실패  " + fail + "건\n" +
             "최고 콤보  " + maxCombo + "\n" +
-            "최고 기록  " + best + "\n" +
+            "최고 기록  " + best + (doubled ? "  (광고 보상 2배)" : "") + "\n" +
             nextStar;
         resultPanel.SetActive(true);
+        doubleButton.SetActive(!doubled && DummyAds.Instance.IsRewardedReady());   // 광고가 준비됐을 때만 (실습 8)
         Play(sEnd);
 
         StopAllCoroutines();
@@ -971,10 +1024,16 @@ public class DeliveryGame : MonoBehaviour
         rankText.supportRichText = false;
         rankText.rectTransform.pivot = new Vector2(0.5f, 1f);
         rankText.rectTransform.anchoredPosition = new Vector2(0, -370);
-        rankText.rectTransform.sizeDelta = new Vector2(0, 230);
+        rankText.rectTransform.sizeDelta = new Vector2(0, 170);
         var again = MakeImage("RestartButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(220, 64), Blue);
-        again.gameObject.AddComponent<Button>().onClick.AddListener(Restart);
+        again.gameObject.AddComponent<Button>().onClick.AddListener(RestartWithAd);
         MakeText(again.transform, "다시 하기", 28, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        // 보상형 광고 버튼 (11강 실습 5). 다시 하기 버튼 바로 위, 받는 것을 글자에 적음
+        var dbl = MakeImage("DoubleButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 104), new Vector2(300, 52), Orange);
+        dbl.gameObject.AddComponent<Button>().onClick.AddListener(WatchAdForDouble);
+        MakeText(dbl.transform, "▶ 광고 보고 점수 2배", 24, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero).color = Color.black;
+        doubleButton = dbl.gameObject;
+        doubleButton.SetActive(false);
         resultPanel.SetActive(false);
 
         // 시작 화면
