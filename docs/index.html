@@ -1,133 +1,949 @@
 <!DOCTYPE html>
-<html lang="en-us">
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Unity Web Player | 60-Second-Delivery3</title>
-    <link rel="shortcut icon" href="TemplateData/favicon.ico">
-    <link rel="stylesheet" href="TemplateData/style.css">
-  </head>
-  <body>
-    <div id="unity-container" class="unity-desktop">
-      <canvas id="unity-canvas" width=450 height=800 tabindex="-1"></canvas>
-      <div id="unity-loading-bar">
-        <div id="unity-logo"></div>
-        <div id="unity-progress-bar-empty">
-          <div id="unity-progress-bar-full"></div>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>택배기사: 60초 배송</title>
+  <link rel="icon" type="image/png" href="images/icon.png" />
+  <style>
+    @font-face {
+      font-family: "DoHyeon";
+      src: url("fonts/DoHyeon-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      /* 색 */
+      --color-bg: #5B5F66;
+      --color-text: #FFFFFF;
+      --color-text-muted: #D9DCE0;
+      --color-border: #FFFFFF;
+      --color-accent: #FFD23F;
+      --color-btn-text: #5B5F66;
+
+      /* 글꼴 */
+      --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", "Segoe UI", sans-serif;
+      --font-display: "DoHyeon", var(--font-sans);
+
+      /* 글자 크기 (14, 17, 28, 56, 120px) */
+      --fs-xs: 14px;
+      --fs-sm: 17px;
+      --fs-md: 28px;
+      --fs-lg: 56px;
+      --fs-xl: 120px;
+
+      /* 글자 굵기 (400, 700) */
+      --fw-regular: 400;
+      --fw-bold: 700;
+
+      /* 간격 (8px의 배수만) */
+      --space-1: 8px;
+      --space-2: 16px;
+      --space-3: 24px;
+      --space-4: 32px;
+      --space-5: 40px;
+      --space-6: 48px;
+      --space-8: 64px;
+      --space-10: 80px;
+      --space-12: 96px;
+      --space-18: 144px;
+      --space-32: 256px;
+      --space-40: 320px;
+      --space-45: 360px;
+
+      /* 모서리, 테두리, 레이아웃 */
+      --radius-none: 0px;
+      --radius-pill: 999px;
+      --border-width: 2px;
+      --max-width: 1040px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      border-radius: var(--radius-none);
+      box-shadow: none;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-snap-type: y mandatory;
+      background-color: var(--color-bg);
+      color: var(--color-text);
+      font-family: var(--font-sans);
+      font-size: var(--fs-sm);
+      font-weight: var(--fw-regular);
+      word-break: keep-all;
+    }
+
+    body {
+      background-color: var(--color-bg);
+      color: var(--color-text);
+      line-height: 1.5;
+      overflow-x: hidden;
+      text-align: left;
+    }
+
+    /* 공통 섹션 스타일 (PC 풀스크린 스냅 + 섹션 구분선만 2px 흰 점선) */
+    section.snap-section {
+      min-height: 100vh;
+      height: 100vh;
+      width: 100%;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: stretch;
+      padding-top: var(--space-12);
+      padding-bottom: var(--space-18);
+      padding-left: var(--space-3);
+      padding-right: var(--space-3);
+      position: relative;
+      overflow: hidden;
+      border-bottom: var(--border-width) dashed var(--color-border);
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-width);
+      margin-left: auto;
+      margin-right: auto;
+      text-align: left;
+    }
+
+    /* 타이포그래피 */
+    h1, h2, h3 {
+      line-height: 1.2;
+      font-weight: var(--fw-bold);
+    }
+
+    h2.section-title {
+      font-family: var(--font-display);
+      font-size: var(--fs-lg);
+      font-weight: var(--fw-regular);
+      margin-bottom: var(--space-4);
+    }
+
+    /* 버튼 스타일 (#FFD23F는 버튼에만, 999px 반경도 버튼에만) */
+    .play-btn {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--color-accent);
+      color: var(--color-btn-text);
+      font-family: var(--font-sans);
+      font-weight: var(--fw-bold);
+      text-decoration: none;
+      padding: var(--space-2) var(--space-3);
+      font-size: var(--fs-sm);
+      border: var(--border-width) solid var(--color-accent);
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+    }
+
+    /* 1. 첫 화면 (3안: 하단 좌측 앵커링 풀블리드 + 불투명 도로 띠 배경) */
+    section.hero-section {
+      background-image: url("images/cover.png");
+      background-size: cover;
+      background-position: right 25% center;
+      background-repeat: no-repeat;
+      justify-content: flex-end;
+      padding-left: 0;
+      padding-right: var(--space-3);
+      padding-bottom: var(--space-12);
+    }
+
+    .hero-band {
+      display: inline-block;
+      align-self: flex-start;
+      background-color: var(--color-bg);
+      padding-top: var(--space-3);
+      padding-bottom: var(--space-3);
+      padding-left: max(var(--space-3), calc((100vw - var(--max-width)) / 2));
+      padding-right: var(--space-4);
+      max-width: 100%;
+    }
+
+    .hero-title {
+      display: inline-block;
+      font-family: var(--font-display);
+      font-size: var(--fs-md);
+      font-weight: var(--fw-regular);
+      color: var(--color-text);
+      padding-top: var(--space-1);
+      padding-bottom: var(--space-1);
+      border-top: var(--border-width) solid var(--color-border);
+      border-bottom: var(--border-width) solid var(--color-border);
+      margin-bottom: var(--space-3);
+    }
+
+    .hero-tagline {
+      font-family: var(--font-display);
+      font-size: var(--fs-xl);
+      font-weight: var(--fw-regular);
+      color: var(--color-text);
+      line-height: 1.05;
+    }
+
+    /* 2. 소개 섹션 */
+    .intro-callout {
+      padding-bottom: var(--space-3);
+      margin-bottom: var(--space-4);
+      border-bottom: var(--border-width) solid var(--color-border);
+    }
+
+    .intro-callout p {
+      margin-bottom: var(--space-1);
+      font-size: var(--fs-sm);
+    }
+
+    .intro-callout p:last-child {
+      margin-bottom: 0;
+    }
+
+    .intro-callout a {
+      color: var(--color-text);
+      font-weight: var(--fw-bold);
+      text-underline-offset: var(--space-1);
+    }
+
+    .intro-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-4);
+      align-items: start;
+    }
+
+    .intro-images {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-2);
+    }
+
+    .intro-images figure {
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+
+    .intro-images img {
+      width: 100%;
+      max-height: var(--space-40);
+      object-fit: contain;
+      display: block;
+    }
+
+    .intro-text h2 {
+      font-family: var(--font-display);
+      font-size: var(--fs-md);
+      font-weight: var(--fw-regular);
+      margin-bottom: var(--space-2);
+    }
+
+    .intro-text p {
+      font-size: var(--fs-sm);
+      margin-bottom: var(--space-1);
+    }
+
+    .tag-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      margin-top: var(--space-2);
+      margin-bottom: var(--space-2);
+    }
+
+    .tag-item {
+      font-size: var(--fs-xs);
+      font-weight: var(--fw-bold);
+      color: var(--color-text-muted);
+    }
+
+    .creator-meta {
+      font-size: var(--fs-xs);
+      color: var(--color-text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+    }
+
+    .creator-meta a {
+      color: var(--color-text);
+      text-underline-offset: var(--space-1);
+    }
+
+    /* 3. 게임 특징 섹션 (칸 위 선은 실선 유지) */
+    .about-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--space-4);
+    }
+
+    .about-card {
+      padding-top: var(--space-3);
+      border-top: var(--border-width) solid var(--color-border);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .about-card h3 {
+      font-family: var(--font-display);
+      font-size: var(--fs-md);
+      font-weight: var(--fw-regular);
+    }
+
+    .about-card p {
+      font-size: var(--fs-sm);
+      color: var(--color-text-muted);
+    }
+
+    /* 4. 화면 섹션 */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+    }
+
+    .gallery-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+
+    .gallery-item img {
+      width: 100%;
+      height: var(--space-40);
+      object-fit: contain;
+      display: block;
+    }
+
+    .gallery-caption {
+      font-size: var(--fs-sm);
+      color: var(--color-text-muted);
+      padding-top: var(--space-2);
+      border-top: var(--border-width) solid var(--color-border);
+    }
+
+    /* 5. 한 판의 흐름 섹션 (0초~60초 시간 막대 + 3단 균등 그리드) */
+    .flow-subtitle {
+      font-size: var(--fs-sm);
+      color: var(--color-text-muted);
+      margin-top: calc(var(--space-2) * -1);
+      margin-bottom: var(--space-4);
+    }
+
+    .flow-timeline {
+      width: 100%;
+      margin-bottom: var(--space-3);
+    }
+
+    .flow-timeline-labels {
+      position: relative;
+      height: var(--space-3);
+      width: 100%;
+    }
+
+    .flow-timeline-label {
+      position: absolute;
+      top: 0;
+      font-size: var(--fs-xs);
+      font-weight: var(--fw-bold);
+      color: var(--color-text);
+      line-height: 1;
+      white-space: nowrap;
+    }
+
+    .flow-timeline-label.pos-0 {
+      left: 0;
+    }
+
+    .flow-timeline-label.pos-20 {
+      left: 33.3333%;
+      transform: translateX(-50%);
+    }
+
+    .flow-timeline-label.pos-40 {
+      left: 66.6667%;
+      transform: translateX(-50%);
+    }
+
+    .flow-timeline-label.pos-50 {
+      left: 83.3333%;
+      transform: translateX(-50%);
+    }
+
+    .flow-timeline-label.pos-60 {
+      right: 0;
+    }
+
+    .flow-timeline-bar {
+      position: relative;
+      width: 100%;
+      height: var(--space-2);
+      border-bottom: var(--border-width) solid var(--color-border);
+    }
+
+    .flow-timeline-tick {
+      position: absolute;
+      bottom: 0;
+      width: var(--border-width);
+      height: var(--space-2);
+      background-color: var(--color-border);
+    }
+
+    .flow-timeline-tick.pos-0 {
+      left: 0;
+    }
+
+    .flow-timeline-tick.pos-20 {
+      left: 33.3333%;
+      transform: translateX(-50%);
+    }
+
+    .flow-timeline-tick.pos-40 {
+      left: 66.6667%;
+      transform: translateX(-50%);
+    }
+
+    .flow-timeline-tick.pos-50 {
+      left: 83.3333%;
+      transform: translateX(-50%);
+    }
+
+    .flow-timeline-tick.pos-60 {
+      right: 0;
+    }
+
+    .flow-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--space-4);
+    }
+
+    .flow-card {
+      padding-top: var(--space-2);
+    }
+
+    .flow-time {
+      display: block;
+      font-weight: var(--fw-bold);
+      font-size: var(--fs-xs);
+      color: var(--color-text-muted);
+      margin-bottom: var(--space-1);
+    }
+
+    .flow-card h3 {
+      font-family: var(--font-display);
+      font-size: var(--fs-md);
+      font-weight: var(--fw-regular);
+      margin-bottom: var(--space-2);
+    }
+
+    .flow-card p {
+      font-size: var(--fs-sm);
+      color: var(--color-text-muted);
+    }
+
+    /* 6. 로드맵 & 만든 사람 한마디 섹션 */
+    .roadmap-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin-bottom: var(--space-4);
+      border-top: var(--border-width) solid var(--color-border);
+      border-bottom: var(--border-width) solid var(--color-border);
+    }
+
+    table.roadmap-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-family: var(--font-sans);
+      font-size: var(--fs-sm);
+    }
+
+    table.roadmap-table th,
+    table.roadmap-table td {
+      padding: var(--space-2);
+      border-bottom: var(--border-width) solid var(--color-border);
+    }
+
+    table.roadmap-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    table.roadmap-table th {
+      font-weight: var(--fw-bold);
+      white-space: nowrap;
+    }
+
+    table.roadmap-table td {
+      color: var(--color-text-muted);
+    }
+
+    table.roadmap-table td:first-child {
+      color: var(--color-text);
+      font-weight: var(--fw-bold);
+    }
+
+    .maker-note-title {
+      font-family: var(--font-display);
+      font-size: var(--fs-md);
+      font-weight: var(--fw-regular);
+      margin-bottom: var(--space-1);
+    }
+
+    .maker-note-box {
+      font-size: var(--fs-sm);
+      color: var(--color-text-muted);
+    }
+
+    /* 7. 자주 묻는 질문 & 플레이 유도 (유일한 테두리 상자 포함) */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      margin-bottom: var(--space-4);
+      border-top: var(--border-width) solid var(--color-border);
+    }
+
+    details.faq-item {
+      padding-top: var(--space-2);
+      padding-bottom: var(--space-2);
+      border-bottom: var(--border-width) solid var(--color-border);
+    }
+
+    details.faq-item summary {
+      font-family: var(--font-sans);
+      font-weight: var(--fw-bold);
+      font-size: var(--fs-sm);
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    details.faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.faq-item summary::after {
+      content: "+";
+      font-size: var(--fs-md);
+      font-weight: var(--fw-bold);
+    }
+
+    details.faq-item[open] summary::after {
+      content: "−";
+    }
+
+    details.faq-item p {
+      margin-top: var(--space-1);
+      font-size: var(--fs-xs);
+      color: var(--color-text-muted);
+    }
+
+    /* 페이지 전체에서 유일하게 남기는 테두리 상자 */
+    .final-cta-box {
+      background-color: var(--color-bg);
+      border: var(--border-width) solid var(--color-border);
+      padding: var(--space-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    .final-cta-left {
+      font-size: var(--fs-md);
+      font-weight: var(--fw-bold);
+    }
+
+    /* 화면 하단 고정 바 */
+    .bottom-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: var(--space-8);
+      background-color: var(--color-bg);
+      border-top: var(--border-width) solid var(--color-border);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-left: var(--space-3);
+      padding-right: var(--space-3);
+    }
+
+    .bottom-bar-title {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-family: var(--font-display);
+      font-weight: var(--fw-regular);
+      font-size: var(--fs-sm);
+    }
+
+    .bottom-bar-title img {
+      width: var(--space-4);
+      height: var(--space-4);
+      object-fit: cover;
+      display: block;
+    }
+
+    .bottom-bar .play-btn {
+      padding: var(--space-1) var(--space-2);
+      font-size: var(--fs-xs);
+    }
+
+    /* 휴대폰 반응형: 섹션 고정 해제 및 세로 흐름 */
+    @media (max-width: 820px) {
+      html {
+        scroll-snap-type: none;
+      }
+
+      section.snap-section {
+        height: auto;
+        min-height: auto;
+        scroll-snap-align: none;
+        scroll-snap-stop: normal;
+        padding-top: var(--space-12);
+        padding-bottom: var(--space-12);
+        padding-left: var(--space-2);
+        padding-right: var(--space-2);
+      }
+
+      section.hero-section {
+        min-height: 76vh;
+        padding-left: 0;
+        padding-right: var(--space-2);
+        padding-bottom: var(--space-6);
+      }
+
+      .hero-band {
+        padding-top: var(--space-3);
+        padding-bottom: var(--space-3);
+        padding-left: var(--space-2);
+        padding-right: var(--space-3);
+      }
+
+      .hero-title {
+        font-size: var(--fs-sm);
+        margin-bottom: var(--space-2);
+      }
+
+      .hero-tagline {
+        font-size: var(--fs-lg);
+      }
+
+      h2.section-title {
+        font-size: var(--fs-md);
+      }
+
+      section.last-section {
+        padding-bottom: var(--space-18);
+      }
+
+      .intro-grid,
+      .about-cards,
+      .gallery-grid,
+      .flow-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .intro-images img,
+      .gallery-item img {
+        height: auto;
+        max-height: var(--space-40);
+      }
+
+      .bottom-bar {
+        padding-left: var(--space-2);
+        padding-right: var(--space-2);
+      }
+
+      .bottom-bar-title {
+        font-size: var(--fs-xs);
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. 첫 화면 -->
+  <section class="snap-section hero-section" id="top">
+    <div class="hero-band">
+      <h1 class="hero-title">택배기사: 60초 배송</h1>
+      <p class="hero-tagline">60초, 한 집 더.</p>
+    </div>
+  </section>
+
+  <!-- 2. 소개 -->
+  <section class="snap-section" id="intro">
+    <div class="container">
+      <aside class="intro-callout">
+        <p>택배기사: 60초 배송은 차를 피해 한 집이라도 더 배송하는 1분짜리 타임어택이에요.</p>
+        <p>지금 웹에서 바로 플레이할 수 있어요: <a href="https://taekbae-60.pigoh041228.workers.dev" target="_blank" rel="noopener noreferrer">브라우저에서 플레이하기</a></p>
+      </aside>
+
+      <div class="intro-grid">
+        <div class="intro-images">
+          <figure>
+            <img src="images/start.png" alt="택배기사: 60초 배송 시작 화면" />
+          </figure>
+          <figure>
+            <img src="images/result.png" alt="택배기사: 60초 배송 결과 화면" />
+          </figure>
+        </div>
+
+        <div class="intro-text">
+          <h2>도로는 막히고, 택배는 쌓였다</h2>
+          <p>택배기사가 되어 60초 동안 동네 곳곳에 택배를 배송해요.</p>
+          <p>노랗게 깜빡이는 집을 탭하고, 스틱으로 자동차 사이를 지나, 문 앞에서 배송 버튼을 누르세요.</p>
+          <p>배송지는 최대 2곳. 급한 곳부터 골라 가는 사이 도로 위 차는 계속 늘어나요.</p>
+
+          <div class="tag-list">
+            <span class="tag-item">#60초</span>
+            <span class="tag-item">#아슬아슬</span>
+            <span class="tag-item">#한집더</span>
+          </div>
+
+          <div class="creator-meta">
+            <span>제작자: 오민혁</span>
+            <span>문의: <a href="mailto:pigoh041228@gmail.com">pigoh041228@gmail.com</a></span>
+          </div>
         </div>
       </div>
-      <div id="unity-warning"> </div>
-      <div id="unity-footer">
-        <div id="unity-logo-title-footer"></div>
-        <div id="unity-fullscreen-button"></div>
-        <div id="unity-build-title">60-Second-Delivery3</div>
+    </div>
+  </section>
+
+  <!-- 3. 게임 특징 -->
+  <section class="snap-section" id="about">
+    <div class="container">
+      <h2 class="section-title">특징</h2>
+      <div class="about-cards">
+        <article class="about-card">
+          <h3>1분이면 끝난다</h3>
+          <p>한 판은 딱 60초. 심심할 때 켜서 가볍게 한 판, 기록이 아쉬우면 바로 한 판 더.</p>
+        </article>
+
+        <article class="about-card">
+          <h3>차 사이로 달리게 한다</h3>
+          <p>20초부터 오토바이, 40초부터 트럭이 들어와요. 부딪히면 1.5초 기절하고 들고 있던 택배를 잃는 아슬아슬함.</p>
+        </article>
+
+        <article class="about-card">
+          <h3>한 집 더 욕심내게 한다</h3>
+          <p>배송지가 한 번에 두 곳까지 뜨고, 제한시간은 점점 짧아져요. 끊기지 않고 배송하면 콤보가 쌓이고, 결과 화면의 실시간 랭킹 TOP 5에 이름을 올릴 수 있어요.</p>
+        </article>
       </div>
     </div>
-    <script>
-      var canvas = document.querySelector("#unity-canvas");
+  </section>
 
-      // Shows a temporary message banner/ribbon for a few seconds, or
-      // a permanent error message on top of the canvas if type=='error'.
-      // If type=='warning', a yellow highlight color is used.
-      // Modify or remove this function to customize the visually presented
-      // way that non-critical warnings and error messages are presented to the
-      // user.
-      function unityShowBanner(msg, type) {
-        var warningBanner = document.querySelector("#unity-warning");
-        function updateBannerVisibility() {
-          warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
-        }
-        var div = document.createElement('div');
-        div.innerHTML = msg;
-        warningBanner.appendChild(div);
-        if (type == 'error') div.style = 'background: red; padding: 10px;';
-        else {
-          if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
-          setTimeout(function() {
-            warningBanner.removeChild(div);
-            updateBannerVisibility();
-          }, 5000);
-        }
-        updateBannerVisibility();
-      }
+  <!-- 4. 화면 -->
+  <section class="snap-section" id="screens">
+    <div class="container">
+      <h2 class="section-title">화면</h2>
+      <div class="gallery-grid">
+        <figure class="gallery-item">
+          <img src="images/screen.png" alt="실제 게임 화면" />
+        </figure>
+        <figure class="gallery-item">
+          <img src="images/town.png" alt="동네 그림" />
+        </figure>
+        <figure class="gallery-item">
+          <img src="images/character.png" alt="택배기사 캐릭터" />
+        </figure>
+      </div>
+      <p class="gallery-caption">왼쪽은 실제 게임 화면이에요. 가운데 동네 그림과 오른쪽 캐릭터, 맨 위 커버와 아이콘은 AI로 만든 콘셉트 이미지예요.</p>
+    </div>
+  </section>
 
-      var buildUrl = "Build";
-      var loaderUrl = buildUrl + "/docs.loader.js";
-      var config = {
-        arguments: [],
-        dataUrl: buildUrl + "/docs.data.unityweb",
-        frameworkUrl: buildUrl + "/docs.framework.js.unityweb",
-        codeUrl: buildUrl + "/docs.wasm.unityweb",
-        streamingAssetsUrl: "StreamingAssets",
-        companyName: "DefaultCompany",
-        productName: "60-Second-Delivery3",
-        productVersion: "1.0",
-        showBanner: unityShowBanner,
-        // errorHandler: function(err, url, line) {
-        //    alert("error " + err + " occurred at line " + line);
-        //    // Return 'true' if you handled this error and don't want Unity
-        //    // to process it further, 'false' otherwise.
-        //    return true;
-        // },
-      };
+  <!-- 5. 한 판의 흐름 -->
+  <section class="snap-section" id="flow">
+    <div class="container">
+      <h2 class="section-title">한 판의 흐름</h2>
+      <p class="flow-subtitle">v2.3 실제 플레이 기준, 한 판 60초</p>
 
-      // By default, Unity keeps WebGL canvas render target size matched with
-      // the DOM size of the canvas element (scaled by window.devicePixelRatio)
-      // Set this to false if you want to decouple this synchronization from
-      // happening inside the engine, and you would instead like to size up
-      // the canvas DOM size and WebGL render target sizes yourself.
-      // config.matchWebGLToCanvasSize = false;
+      <div class="flow-timeline" aria-hidden="true">
+        <div class="flow-timeline-labels">
+          <span class="flow-timeline-label pos-0">0초</span>
+          <span class="flow-timeline-label pos-20">20초</span>
+          <span class="flow-timeline-label pos-40">40초</span>
+          <span class="flow-timeline-label pos-50">50초</span>
+          <span class="flow-timeline-label pos-60">60초</span>
+        </div>
+        <div class="flow-timeline-bar">
+          <span class="flow-timeline-tick pos-0"></span>
+          <span class="flow-timeline-tick pos-20"></span>
+          <span class="flow-timeline-tick pos-40"></span>
+          <span class="flow-timeline-tick pos-50"></span>
+          <span class="flow-timeline-tick pos-60"></span>
+        </div>
+      </div>
 
-      // If you would like all file writes inside Unity Application.persistentDataPath
-      // directory to automatically persist so that the contents are remembered when
-      // the user revisits the site the next time, uncomment the following line:
-      // config.autoSyncPersistentDataPath = true;
-      // This autosyncing is currently not the default behavior to avoid regressing
-      // existing user projects that might rely on the earlier manual
-      // JS_FileSystem_Sync() behavior, but in future Unity version, this will be
-      // expected to change.
+      <div class="flow-grid">
+        <article class="flow-card">
+          <span class="flow-time">20초부터</span>
+          <h3>1 피한다</h3>
+          <p>오토바이 사이로 길을 건너요.</p>
+        </article>
 
-      if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-        // Mobile device style: fill the whole browser client area with the game canvas:
+        <article class="flow-card">
+          <span class="flow-time">20~40초</span>
+          <h3>2 잇는다</h3>
+          <p>끊기지 않고 배송해 콤보를 쌓아요.</p>
+        </article>
 
-        var meta = document.createElement('meta');
-        meta.name = 'viewport';
-        meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
-        document.getElementsByTagName('head')[0].appendChild(meta);
-        document.querySelector("#unity-container").className = "unity-mobile";
-        canvas.className = "unity-mobile";
+        <article class="flow-card">
+          <span class="flow-time">마지막 10초</span>
+          <h3>3 노린다</h3>
+          <p>빨간 10초, 트럭 사이로 한 집 더.</p>
+        </article>
+      </div>
+    </div>
+  </section>
 
-        // To lower canvas resolution on mobile devices to gain some
-        // performance, uncomment the following line:
-        // config.devicePixelRatio = 1;
+  <!-- 6. 로드맵 & 만든 사람 한마디 -->
+  <section class="snap-section" id="roadmap">
+    <div class="container">
+      <h2 class="section-title">로드맵</h2>
+      <div class="roadmap-table-wrap">
+        <table class="roadmap-table">
+          <thead>
+            <tr>
+              <th>단계</th>
+              <th>결과물</th>
+              <th>확인 기준</th>
+              <th>상태</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>지금</td>
+              <td>v2.3 웹 버전: 게스트 로그인, 실시간 랭킹, 광고</td>
+              <td>브라우저에서 한 판을 끝내고 기록이 랭킹에 오름</td>
+              <td>공개 중</td>
+            </tr>
+            <tr>
+              <td>다음 (12월 기말 발표)</td>
+              <td>무적 헬멧·시계 아이템, 급배송 택배, 광고 제거 결제</td>
+              <td>처음 하는 사람이 설명 없이 아이템을 써 봄</td>
+              <td>준비 중</td>
+            </tr>
+            <tr>
+              <td>출시</td>
+              <td>앱 스토어 출시</td>
+              <td>아직 정하지 않음</td>
+              <td>미정</td>
+            </tr>
+            <tr>
+              <td>이후</td>
+              <td>번개 신발 아이템</td>
+              <td>아직 정하지 않음</td>
+              <td>계획</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
+      <h3 class="maker-note-title">만든 사람 한마디</h3>
+      <aside class="maker-note-box">
+        <p>평소 바쁜 출근 시간에 간단하게 할 수 있는 걸 게임으로 만들어 보고 싶었어요. 한 판만 해 보고 기록을 남겨 주세요.</p>
+      </aside>
+    </div>
+  </section>
 
-      } else {
-        // Desktop style: Render the game canvas in a window that can be maximized to fullscreen:
-        canvas.style.width = "450px";
-        canvas.style.height = "800px";
-      }
+  <!-- 7. 자주 묻는 질문 & 플레이 유도 -->
+  <section class="snap-section last-section" id="faq">
+    <div class="container">
+      <h2 class="section-title">자주 묻는 질문</h2>
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>어떤 게임인가요?</summary>
+          <p>60초 동안 자동차를 피해 최대한 많은 집에 택배를 배송하는 캐주얼 타임어택 게임이에요.</p>
+        </details>
 
-      document.querySelector("#unity-loading-bar").style.display = "block";
+        <details class="faq-item">
+          <summary>한 판은 얼마나 걸리나요?</summary>
+          <p>딱 60초예요. 끝나면 결과와 랭킹을 보고 바로 다시 할 수 있어요.</p>
+        </details>
 
-      var script = document.createElement("script");
-      script.src = loaderUrl;
-      script.onload = () => {
-        createUnityInstance(canvas, config, (progress) => {
-          document.querySelector("#unity-progress-bar-full").style.width = 100 * progress + "%";
-              }).then((unityInstance) => {
-                document.querySelector("#unity-loading-bar").style.display = "none";
-                document.querySelector("#unity-fullscreen-button").onclick = () => {
-                  unityInstance.SetFullscreen(1);
-                };
+        <details class="faq-item">
+          <summary>어떤 기기에서 할 수 있나요?</summary>
+          <p>웹 브라우저라면 폰과 PC 모두 돼요. 앱 출시는 미정이에요.</p>
+        </details>
 
-              }).catch((message) => {
-                alert(message);
-              });
-            };
+        <details class="faq-item">
+          <summary>언제 해 볼 수 있나요?</summary>
+          <p>지금 바로 할 수 있어요(v2.3). 아이템을 넣은 기말 발표 버전은 12월에 준비 중이에요.</p>
+        </details>
 
-      document.body.appendChild(script);
+        <details class="faq-item">
+          <summary>가격은 얼마인가요?</summary>
+          <p>무료예요. 다시 하기 전에 광고가 나올 수 있고, '광고 보고 점수 2배'는 원할 때만 봐요.</p>
+        </details>
+      </div>
 
-    </script>
-  </body>
+      <aside class="final-cta-box">
+        <div class="final-cta-left">
+          <span>지금 바로 한 판 해 보세요</span>
+        </div>
+        <a class="play-btn" href="https://taekbae-60.pigoh041228.workers.dev" target="_blank" rel="noopener noreferrer">브라우저에서 플레이하기</a>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 하단 고정 바 -->
+  <footer class="bottom-bar">
+    <div class="bottom-bar-title">
+      <img src="images/icon.png" alt="택배기사: 60초 배송 아이콘" />
+      <span>택배기사: 60초 배송</span>
+    </div>
+    <a class="play-btn" href="https://taekbae-60.pigoh041228.workers.dev" target="_blank" rel="noopener noreferrer">브라우저에서 플레이하기</a>
+  </footer>
+
+  <script>
+    (function () {
+      const isMobile = () => window.matchMedia("(max-width: 820px)").matches;
+      const sections = Array.from(document.querySelectorAll("section.snap-section"));
+      let isScrolling = false;
+
+      window.addEventListener(
+        "wheel",
+        function (e) {
+          if (isMobile() || isScrolling) return;
+          if (Math.abs(e.deltaY) < 15) return;
+
+          const currentScroll = window.scrollY;
+          const vh = window.innerHeight;
+          const currentIndex = Math.round(currentScroll / vh);
+
+          if (e.deltaY > 0 && currentIndex < sections.length - 1) {
+            e.preventDefault();
+            isScrolling = true;
+            sections[currentIndex + 1].scrollIntoView({ behavior: "smooth" });
+            setTimeout(() => {
+              isScrolling = false;
+            }, 550);
+          } else if (e.deltaY < 0 && currentIndex > 0) {
+            e.preventDefault();
+            isScrolling = true;
+            sections[currentIndex - 1].scrollIntoView({ behavior: "smooth" });
+            setTimeout(() => {
+              isScrolling = false;
+            }, 550);
+          }
+        },
+        { passive: false }
+      );
+    })();
+  </script>
+</body>
 </html>
