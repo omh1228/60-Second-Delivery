@@ -45,7 +45,7 @@ public class DeliveryGame : MonoBehaviour
     const int NameMax = 10;          // 이름 최대 글자 수
 
     const string BestKey = "BestScoreV2"; // 점수 공식이 바뀌어서 예전 최고 기록과 따로 저장
-    const string GameVersion = "v2.3";  // 화면 아래 가운데에 표시되는 버전 (빌드할 때마다 올리기)
+    const string GameVersion = "v2.4";  // 화면 아래 가운데에 표시되는 버전 (빌드할 때마다 올리기)
     const int MaxOrders = 2;         // 동시에 뜨는 배송지 최대 개수
     const float MapHalfW = 12f;      // 맵 절반 너비. 화면 약 3장 폭 (넓히거나 좁히려면 이 값만 바꾸면 됨)
 
@@ -93,6 +93,13 @@ public class DeliveryGame : MonoBehaviour
     GameObject resultPanel, startPanel, loginPanel;
     GameObject doubleButton;          // 결과 화면의 '광고 보고 점수 2배' 버튼 (11강 실습 5)
     bool doubled;                     // 이번 판에 2배 보상을 받았는가 (한 판에 한 번)
+
+    // ===== 결제 (13강) =====
+    GameObject coinDoubleButton;      // 결과 화면의 '코인 30개로 점수 2배' 버튼 (실습 9)
+    bool spending;                    // 코인을 깎는 중 (두 번 눌러 두 번 깎이지 않게)
+    Text coinText, shopStatus, coinBuyText, noAdsBuyText;
+    Button coinBuyButton, noAdsBuyButton;
+    const int CoinDoubleCost = 30;    // 점수 2배에 드는 코인
 
     // ===== 광고 (11강) =====
     static int playCount;             // 다시 하기를 누른 횟수
@@ -162,6 +169,11 @@ public class DeliveryGame : MonoBehaviour
         if (FindFirstObjectByType<DummyAds>() == null) new GameObject("DummyAds").AddComponent<DummyAds>();
         if (FindFirstObjectByType<AdStats>() == null) new GameObject("AdStats").AddComponent<AdStats>();
         DummyAds.labelFont = font;    // 광고 화면 글자도 한글 글꼴로 (웹 빌드에서 네모로 깨지지 않게)
+        // 13강: 더미 결제 모듈. 씬에 없으면 만들고 Db Url은 랭킹과 같은 주소
+        DummyIAP iap = FindFirstObjectByType<DummyIAP>();
+        if (iap == null) iap = new GameObject("DummyIAP").AddComponent<DummyIAP>();
+        if (string.IsNullOrEmpty(iap.dbUrl)) iap.dbUrl = FirebaseUrl;
+        DummyIAP.labelFont = font;
 
         LoadArt();
         BuildWorld();
@@ -390,6 +402,10 @@ public class DeliveryGame : MonoBehaviour
             tokenTime = Time.realtimeSinceStartup;
             GuestName = "손님 " + Uid.Substring(0, 6);
         }
+        // 결제 모듈 초기화: 서버에서 코인과 보유 상품을 읽어 온 뒤 상점 버튼을 연다 (실습 4)
+        SetShopButtons(false);
+        DummyIAP.OnChanged = RefreshShop;
+        DummyIAP.Init(Uid, IdToken, OnShopReady);
         if (goToMenu) { loginPanel.SetActive(false); ShowStart(); }
     }
 
@@ -397,6 +413,7 @@ public class DeliveryGame : MonoBehaviour
     public void Logout()
     {
         Uid = ""; IdToken = ""; GuestName = "";
+        SetShopButtons(false);
         ShowLogin();
     }
 
@@ -405,7 +422,9 @@ public class DeliveryGame : MonoBehaviour
     {
         playing = false;
         resultPanel.SetActive(false);
-        userText.text = GuestName + " 로 로그인됨";
+        userText.text = GuestName + " 로 로그인됨   " + GameVersion;
+        shopStatus.text = "";
+        RefreshShop();
         startBestText.text = "최고 기록  " + PlayerPrefs.GetInt(BestKey, 0);
         nameInput.text = PlayerPrefs.GetString("PlayerName", "");
         startPanel.SetActive(true);
@@ -441,13 +460,70 @@ public class DeliveryGame : MonoBehaviour
         return n.Length == 0 ? "익명" : n;
     }
 
+    // ================= 상점 (13강) =================
+    void OnShopReady() { SetShopButtons(true); RefreshShop(); }
+
+    void SetShopButtons(bool on)
+    {
+        if (coinBuyButton != null) coinBuyButton.interactable = on;
+        if (noAdsBuyButton != null) noAdsBuyButton.interactable = on;
+    }
+
+    // 코인, 상품 이름과 가격을 모듈에서 받아 표시 (가격을 코드에 적지 않음)
+    void RefreshShop()
+    {
+        if (coinText == null) return;
+        if (!DummyIAP.IsReady) { coinText.text = "코인 불러오는 중..."; return; }
+        DummyProduct coin = DummyIAP.GetProduct("coin_100"), noAds = DummyIAP.GetProduct("no_ads");
+        coinText.text = "코인 " + DummyIAP.Coins;
+        if (coin != null) coinBuyText.text = coin.title + "\n" + coin.price;
+        if (noAds != null) noAdsBuyText.text = DummyIAP.IsOwned("no_ads") ? "광고 제거\n구매 완료" : noAds.title + "\n" + noAds.price;
+    }
+
+    public void BuyCoins() { DummyIAP.Buy("coin_100", OnPurchase); }
+    public void BuyNoAds() { DummyIAP.Buy("no_ads", OnPurchase); }
+
+    // 결제가 끝나면 모듈이 부름. 결과 다섯 가지를 나눠서 안내 (실습 4, 6, 7)
+    void OnPurchase(PurchaseResult result)
+    {
+        switch (result.state)
+        {
+            case PurchaseState.Success: shopStatus.text = "구매 완료"; break;
+            case PurchaseState.Pending: shopStatus.text = "결제 대기 중. 완료되면 코인이 들어와요"; break;
+            case PurchaseState.AlreadyOwned: shopStatus.text = "이미 산 상품이에요"; break;
+            case PurchaseState.Cancelled: shopStatus.text = "구매를 취소했어요"; break;
+            default: shopStatus.text = "구매 안 됨: " + result.message; break;   // 결제 실패, 초기화 전 등
+        }
+        RefreshShop();
+    }
+
+    // 코인 30개로 점수 2배 (실습 9). 서버에서 코인을 깎은 뒤에만 보상
+    public void SpendCoinsForDouble()
+    {
+        if (doubled || spending) return;
+        spending = true;
+        DummyIAP.Spend(CoinDoubleCost, OnSpent);
+    }
+
+    void OnSpent(bool ok)
+    {
+        spending = false;
+        if (!ok || doubled) return;       // 코인이 모자라거나 저장 실패면 아무 일 없음
+        doubled = true;
+        doubleButton.SetActive(false);    // 광고 2배와 코인 2배는 한 판에 둘 중 하나만
+        coinDoubleButton.SetActive(false);
+        score *= 2;
+        EndGame();
+    }
+
     // 다시 하기 (11강 실습 2, 4, 14): 조건을 모두 만족할 때만 전면 광고를 띄우고, 닫히면 Restart
     public void RestartWithAd()
     {
         playCount++;
         bool enoughPlays = playCount >= 2;                                       // 첫 판 뒤에는 띄우지 않음
         bool enoughTime = Time.realtimeSinceStartup - lastAdTime > adCooldown;   // 마지막 광고 뒤 일정 시간
-        if (enoughPlays && enoughTime && DummyAds.Instance.IsInterstitialReady())
+        bool noAds = DummyIAP.IsOwned("no_ads");                                  // 광고 제거를 샀으면 전면 광고 없음 (13강 실습 8)
+        if (!noAds && enoughPlays && enoughTime && DummyAds.Instance.IsInterstitialReady())
         {
             lastAdTime = Time.realtimeSinceStartup;
             AdStats.Instance.Count("interstitial");
@@ -468,6 +544,7 @@ public class DeliveryGame : MonoBehaviour
         if (!earned || doubled) return;   // 중간에 닫았으면 보상 없음, 두 번 오면 한 번만
         doubled = true;
         doubleButton.SetActive(false);    // 한 판에 한 번만
+        coinDoubleButton.SetActive(false);
         AdStats.Instance.Count("rewarded");
         score *= 2;
         EndGame();                        // 최고 점수 비교, 표시, 서버 저장을 다시
@@ -726,16 +803,20 @@ public class DeliveryGame : MonoBehaviour
         if (timeLeft <= 0) { timeLeft = 0; EndGame(); }
     }
 
+    bool CoinDoubleAvailable() { return !doubled && !spending && DummyIAP.IsReady && DummyIAP.Coins >= CoinDoubleCost; }
+
     // 카메라는 플레이어를 좌우로만 따라가고, 맵 끝에서는 멈춘다
     void LateUpdate()
     {
         // 가로 화면(PC)에서는 높이 기준으로 UI 크기를 맞춰 결과 카드가 잘리지 않게 한다
         if (uiScaler != null) uiScaler.matchWidthOrHeight = Screen.width > Screen.height ? 1f : 0.5f;
         // 버전 글자는 결과 카드와 겹치지 않게, 결과 화면에서는 숨긴다
-        if (verText != null && resultPanel != null) verText.enabled = !resultPanel.activeSelf;
+        if (verText != null && resultPanel != null) verText.enabled = !resultPanel.activeSelf && !startPanel.activeSelf;   // 시작 화면에서는 손님 줄에 버전 표시
         // 결과 화면에 있는 동안 광고가 준비되거나 없어지면 2배 버튼도 따라서 켜고 끈다 (실습 8)
         if (doubleButton != null && resultPanel != null && resultPanel.activeSelf && DummyAds.Instance != null)
             doubleButton.SetActive(!doubled && DummyAds.Instance.IsRewardedReady());
+        if (coinDoubleButton != null && resultPanel != null && resultPanel.activeSelf)
+            coinDoubleButton.SetActive(CoinDoubleAvailable());
 
         if (cam == null || player == null) return;
         viewHalf = cam.orthographicSize * cam.aspect;
@@ -844,10 +925,11 @@ public class DeliveryGame : MonoBehaviour
             "배송 성공  " + success + "건\n" +
             "배송 실패  " + fail + "건\n" +
             "최고 콤보  " + maxCombo + "\n" +
-            "최고 기록  " + best + (doubled ? "  (광고 보상 2배)" : "") + "\n" +
+            "최고 기록  " + best + (doubled ? "  (점수 2배 적용)" : "") + "\n" +
             nextStar;
         resultPanel.SetActive(true);
         doubleButton.SetActive(!doubled && DummyAds.Instance.IsRewardedReady());   // 광고가 준비됐을 때만 (실습 8)
+        coinDoubleButton.SetActive(CoinDoubleAvailable());                          // 코인이 충분할 때만 (13강 실습 9)
         Play(sEnd);
 
         StopAllCoroutines();
@@ -1029,9 +1111,15 @@ public class DeliveryGame : MonoBehaviour
         again.gameObject.AddComponent<Button>().onClick.AddListener(RestartWithAd);
         MakeText(again.transform, "다시 하기", 28, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
         // 보상형 광고 버튼 (11강 실습 5). 다시 하기 버튼 바로 위, 받는 것을 글자에 적음
-        var dbl = MakeImage("DoubleButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 104), new Vector2(300, 52), Orange);
+        var dbl = MakeImage("DoubleButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-88, 104), new Vector2(168, 52), Orange);
         dbl.gameObject.AddComponent<Button>().onClick.AddListener(WatchAdForDouble);
-        MakeText(dbl.transform, "▶ 광고 보고 점수 2배", 24, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero).color = Color.black;
+        MakeText(dbl.transform, "▶ 광고 보고 2배", 20, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero).color = Color.black;
+        // 코인으로 점수 2배 (13강 실습 9). 광고 버튼 옆
+        var cdb = MakeImage("CoinDoubleButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(88, 104), new Vector2(168, 52), Yellow);
+        cdb.gameObject.AddComponent<Button>().onClick.AddListener(SpendCoinsForDouble);
+        MakeText(cdb.transform, "코인 " + CoinDoubleCost + "개로 2배", 20, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero).color = Color.black;
+        coinDoubleButton = cdb.gameObject;
+        coinDoubleButton.SetActive(false);
         doubleButton = dbl.gameObject;
         doubleButton.SetActive(false);
         resultPanel.SetActive(false);
@@ -1054,6 +1142,23 @@ public class DeliveryGame : MonoBehaviour
         var outBtn = MakeImage("LogoutButton", sdim.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-12, -12), new Vector2(120, 44), new Color(1, 1, 1, 0.25f));
         outBtn.gameObject.AddComponent<Button>().onClick.AddListener(Logout);
         MakeText(outBtn.transform, "로그아웃", 20, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+
+        // 상점 (13강 실습 3). START 아래: 가진 코인, 상품 버튼 두 개, 구매 결과 안내
+        coinText = MakeText(sdim.transform, "", 22, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, -258));
+        coinText.color = Yellow;
+        var cBtn = MakeImage("CoinBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-92, -318), new Vector2(170, 64), new Color(1, 1, 1, 0.9f));
+        coinBuyButton = cBtn.gameObject.AddComponent<Button>();
+        coinBuyButton.onClick.AddListener(BuyCoins);
+        coinBuyText = MakeText(cBtn.transform, "", 19, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        coinBuyText.color = Color.black;
+        var aBtn = MakeImage("NoAdsBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(92, -318), new Vector2(170, 64), new Color(1, 1, 1, 0.9f));
+        noAdsBuyButton = aBtn.gameObject.AddComponent<Button>();
+        noAdsBuyButton.onClick.AddListener(BuyNoAds);
+        noAdsBuyText = MakeText(aBtn.transform, "", 19, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        noAdsBuyText.color = Color.black;
+        shopStatus = MakeText(sdim.transform, "", 19, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, -372));
+        shopStatus.color = new Color(1, 1, 1, 0.85f);
+        SetShopButtons(false);
 
         // 로그인 화면 (강의노트 실습 5의 Login 씬 역할). 가장 위에 그려지도록 마지막에 만든다
         var ldim = MakeImage("LoginPanel", root, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(0, 0, 0, 0.85f));
