@@ -92,6 +92,13 @@ public class DummyIAP : MonoBehaviour
         instance.StartCoroutine(instance.SpendRoutine(amount, onDone));
     }
 
+    // [택배기사 수정] 보상형 광고로 코인을 받을 때 (서버에 저장된 뒤에만 Coins가 바뀜)
+    public static void Earn(int amount, Action<bool> onDone)
+    {
+        if (!Check() || !IsReady || amount <= 0) { onDone(false); return; }
+        instance.StartCoroutine(instance.SpendRoutine(-amount, onDone));
+    }
+
     // ---------- 내부
     class Flag { public bool ok; }
     enum Screen_ { None, Confirm, Processing, Result }
