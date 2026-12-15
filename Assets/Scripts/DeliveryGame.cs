@@ -23,7 +23,8 @@ public class DeliveryGame : MonoBehaviour
 
     // ===== 규칙 값 (기획서 기준) =====
     const float GameTime = 60f;      // 한 판 60초
-    const float StunTime = 1.5f;     // 충돌 시 기절 1.5초
+    const float StunTime = 1.0f;     // 충돌 시 기절 1초 (v2.5: 1.5 → 1초, 기절 중에도 천천히 이동 가능, 배송은 불가)
+    const float StunMoveMul = 0.5f;  // 기절 중 이동 속도 배율
     const float PlayerSpeed = 3.6f;
     const float DeliverRange = 1.4f; // 배송 버튼이 활성화되는 거리
     static readonly int[] StarDeliveries = { 10, 20, 30 }; // 별 1, 2, 3개에 필요한 배송 건수
@@ -62,7 +63,11 @@ public class DeliveryGame : MonoBehaviour
     const float ItemEvery = 11f;       // 그다음 아이템 간격
     const float ItemLife = 8f;         // 아이템이 길에 남아 있는 시간 (마지막 2초는 깜빡임)
     const float ClockBonus = 5f;       // 시계: 남은 시간 +5초
-    const float HelmetTime = 3f;       // 무적 헬멧: 3초 동안 차에 부딪혀도 기절하지 않음
+    const float HelmetTime = 1.5f;     // 무적 헬멧: 1.5초 동안 차에 부딪혀도 기절하지 않음
+    const float ShoeTime = 3f;         // 번개 신발: 3초 동안 빨라짐
+    const float ShoeMul = 1.6f;        // 번개 신발 이동 속도 배율
+    static readonly string[] ItemNames = { "시계", "무적 헬멧", "번개 신발" };
+    static readonly string[] ItemDesc = { "남은 시간 +5초", "1.5초 동안 차에 부딪혀도 기절하지 않아요", "3초 동안 이동 속도 1.6배" };
     const float UrgentChance = 0.25f;  // 20초 이후 새 배송지가 급배송일 확률
     const float UrgentLimit = 0.6f;    // 급배송 제한시간 배율 (더 짧음)
     float itemTimer, invincibleTimer, shakeTimer;
@@ -121,18 +126,24 @@ public class DeliveryGame : MonoBehaviour
     const int AdCoins = 20;           // 광고 한 번에 받는 코인
     const int ItemPrice = 20;         // 상점 아이템 가격 (코인)
     const int ItemMax = 9;            // 아이템 한 종류를 최대 몇 개까지 가질 수 있나
-    int invClock, invHelmet;          // 가지고 있는 아이템 (다음 판에 들고 시작, 버튼으로 사용)
-    Text clockUseText, helmetUseText, clockBuyText, helmetBuyText;
-    Image clockUseImg, helmetUseImg, clockUseIcon, helmetUseIcon;
+    int invClock, invHelmet, invShoe; // 가지고 있는 아이템 (다음 판에도 남음, 1·2·3번 키나 칸을 눌러 사용)
+    Text clockBuyText, helmetBuyText, shoeBuyText;
+    readonly Image[] slotImg = new Image[3], slotIcon = new Image[3], slotCool = new Image[3];   // 플레이 중 아이템 칸
+    readonly Text[] slotCount = new Text[3], slotTimer = new Text[3];
+    Sprite shoeIcon, stickSprite, knobSprite, whiteSprite;
+    float speedTimer;                 // 번개 신발 남은 시간
+    Text bonusText; float bonusTimer; // 시계를 쓰면 타이머 옆에 '+5'
+    GameObject tipPanel; Text tipText;   // 아이템 칸을 꾹 누르면 설명
+    int pressSlot = -1; float pressTime; bool tipShown;
     Sprite clockIcon, helmetIcon;     // 아이템 그림 (코드로 그림)
     float carEdge = MapHalfW + 2.5f;  // 차가 반대편으로 넘어가는 x (화면 밖)
     readonly List<int> pendingCars = new List<int>();   // 화면 밖 입구 자리가 빌 때까지 기다리는 차
     static readonly float[] CrossX = { -9.3f, -4.1f, 1.1f, 6.3f };   // 가운데 잔디를 건너는 골목길 x
     const float CrossHalf = 0.6f;     // 골목길 반 폭
     const float MidGrassBottom = 0f, MidGrassTop = 1.15f;   // 가운데 잔디 (집 줄) 아래, 위 경계
-    Button clockBuyButton, helmetBuyButton;
+    Button clockBuyButton, helmetBuyButton, shoeBuyButton;
     float graceTimer;                 // 부딪힌 뒤 잠깐 무적 (연속 기절 방지)
-    const float HitGrace = 1f;        // 기절이 끝난 뒤 추가 무적 시간
+    const float HitGrace = 0.5f;      // 기절이 끝난 뒤 추가 무적 시간 (1 → 0.5초)
     const float SpawnGap = 2.2f;      // 새 차를 같은 차선의 다른 차와 띄우는 최소 간격
     readonly TextMesh[] arrowLabels = new TextMesh[MaxOrders];   // 화살표 위 남은 초
     Text coinText, shopStatus, coinBuyText, noAdsBuyText;
@@ -208,6 +219,12 @@ public class DeliveryGame : MonoBehaviour
         circle = Sprite.Create(ctex, new Rect(0, 0, 64, 64), new Vector2(0.5f, 0.5f), 64f);
         clockIcon = MakeIcon(ClockPixel);
         helmetIcon = MakeIcon(HelmetPixel);
+        shoeIcon = MakeIcon(ShoePixel);
+        stickSprite = MakeIcon(StickPixel, 128);
+        knobSprite = MakeIcon(KnobPixel);
+        var wtex = new Texture2D(4, 4); var wpx = new Color[16]; for (int i = 0; i < 16; i++) wpx[i] = Color.white;
+        wtex.SetPixels(wpx); wtex.Apply();
+        whiteSprite = Sprite.Create(wtex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 4f);
 
         var unlit = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default");
         if (unlit != null) spriteMat = new Material(unlit);
@@ -229,6 +246,7 @@ public class DeliveryGame : MonoBehaviour
 
         invClock = PlayerPrefs.GetInt("InvClock", 0);     // 가지고 있는 아이템 (v2.5)
         invHelmet = PlayerPrefs.GetInt("InvHelmet", 0);
+        invShoe = PlayerPrefs.GetInt("InvShoe", 0);
         LoadArt();
         BuildWorld();
         BuildUI();
@@ -348,16 +366,81 @@ public class DeliveryGame : MonoBehaviour
         return c;
     }
 
-    Sprite MakeIcon(System.Func<float, float, Color> pixel)
+    // 점이 다각형 안에 있는가
+    static bool InPoly(float x, float y, float[] P)
     {
-        var tex = new Texture2D(64, 64, TextureFormat.RGBA32, false);
-        var px = new Color[64 * 64];
-        for (int y = 0; y < 64; y++)
-            for (int x = 0; x < 64; x++)
-                px[y * 64 + x] = pixel(x + 0.5f, y + 0.5f);
+        bool c = false; int n = P.Length / 2;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            float xi = P[i * 2], yi = P[i * 2 + 1], xj = P[j * 2], yj = P[j * 2 + 1];
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+        }
+        return c;
+    }
+    static float Outline(float x, float y, float[] P, float w)
+    {
+        float m = 0f; int n = P.Length / 2;
+        for (int i = 0; i < n; i++) { int j = (i + 1) % n; m = Mathf.Max(m, Seg(x, y, P[i * 2], P[i * 2 + 1], P[j * 2], P[j * 2 + 1], w)); }
+        return m;
+    }
+    static readonly float[] ShoeUpper = { 8, 16, 8, 42, 20, 46, 28, 38, 42, 32, 56, 28, 60, 16 };
+    static readonly float[] ShoeBolt = { 28, 44, 19, 30, 26, 30, 21, 18, 36, 33, 29, 33, 34, 44 };
+    static readonly float[] ShoeBoltIn = { 28, 41, 21.5f, 31, 27.5f, 31, 24, 22, 33, 32, 27, 32, 31, 41 };
+
+    // 번개 신발
+    static Color ShoePixel(float x, float y)
+    {
+        Color c = Color.clear;
+        float upper = InPoly(x, y, ShoeUpper) ? 1f : 0f;
+        c = Mix(c, IconDark, Mathf.Max(upper, Outline(x, y, ShoeUpper, 3)));
+        c = Mix(c, new Color(0.9f, 0.33f, 0.24f, 1f), upper * Clamp01(Mathf.Min(x - 10.5f, y - 18.5f) + 0.5f));
+        c = Mix(c, IconDark, Box01(x, y, 4, 8, 62, 17));
+        c = Mix(c, Color.white, Box01(x, y, 7, 11, 59, 15));
+        c = Mix(c, IconDark, Mathf.Max(InPoly(x, y, ShoeBolt) ? 1f : 0f, Outline(x, y, ShoeBolt, 2)));
+        c = Mix(c, new Color(1f, 0.82f, 0.25f, 1f), InPoly(x, y, ShoeBoltIn) ? 1f : 0f);
+        return c;
+    }
+
+    // 가상 스틱 바닥: 반투명 원 + 테두리 + 위아래양옆 화살표 (어느 쪽으로 밀면 되는지 보이게)
+    static Color StickPixel(float x, float y)
+    {
+        const float cx = 64, cy = 64;
+        Color w = new Color(1, 1, 1, 0.95f);
+        Color c = new Color(1, 1, 1, 0);
+        c = Mix(c, new Color(1, 1, 1, 0.18f), Disc(x, y, cx, cy, 60));
+        c = Mix(c, w, Disc(x, y, cx, cy, 61) * (1f - Disc(x, y, cx, cy, 55)));
+        for (int k = 0; k < 4; k++)
+        {
+            float a = k * Mathf.PI / 2f, ux = Mathf.Cos(a), uy = Mathf.Sin(a), px = -uy, py = ux;
+            float tx = cx + ux * 46, ty = cy + uy * 46;
+            float b1x = cx + ux * 36 + px * 10, b1y = cy + uy * 36 + py * 10;
+            float b2x = cx + ux * 36 - px * 10, b2y = cy + uy * 36 - py * 10;
+            c = Mix(c, w, Mathf.Max(Seg(x, y, b1x, b1y, tx, ty, 3), Seg(x, y, b2x, b2y, tx, ty, 3)));
+        }
+        return c;
+    }
+
+    // 가상 스틱 손잡이
+    static Color KnobPixel(float x, float y)
+    {
+        Color b = new Color(0.23f, 0.48f, 0.84f, 1f);
+        Color c = Color.clear;
+        c = Mix(c, b, Disc(x, y, 32, 32, 30));
+        c = Mix(c, new Color(1, 1, 1, 0.95f), Disc(x, y, 32, 32, 25));
+        c = Mix(c, b, Disc(x, y, 32, 32, 10));
+        return c;
+    }
+
+    Sprite MakeIcon(System.Func<float, float, Color> pixel, int size = 64)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        var px = new Color[size * size];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                px[y * size + x] = pixel(x + 0.5f, y + 0.5f);
         tex.SetPixels(px); tex.Apply();
         tex.wrapMode = TextureWrapMode.Clamp;
-        return Sprite.Create(tex, new Rect(0, 0, 64, 64), new Vector2(0.5f, 0.5f), 64f);
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
     }
 
     Color PlayerTint { get { return artCourier != null ? Color.white : Blue; } }
@@ -388,6 +471,12 @@ public class DeliveryGame : MonoBehaviour
                 MakeBox("AlleyStripe", new Vector2(x, yy), new Vector2(CrossHalf * 2 - 0.3f, 0.12f), new Color(1, 1, 1, 0.8f), 1);
         }
 
+        // 잔디 가장자리 울타리: 잔디밭에는 못 들어간다는 걸 눈으로 알 수 있게 (골목길 자리는 비움)
+        MakeFence(lanes[0] + RoadH / 2 + 0.08f, false);
+        MakeFence(MidGrassTop - 0.08f, true);
+        MakeFence(MidGrassBottom + 0.08f, true);
+        MakeFence(SidewalkY - 0.68f, false);
+
         player = MakeBox("Player", new Vector2(0, SidewalkY), new Vector2(0.6f, 0.6f), Blue, 5);
         ApplyArt(player, artCourier);
 
@@ -413,6 +502,21 @@ public class DeliveryGame : MonoBehaviour
             var lmr = lgo.GetComponent<MeshRenderer>(); lmr.sharedMaterial = font.material; lmr.sortingOrder = 10;
             lmr.enabled = false;
             arrowLabels[k] = tm;
+        }
+    }
+
+    void MakeFence(float y, bool gaps)
+    {
+        var xs = new List<float> { -MapHalfW - 2f };
+        if (gaps) foreach (float c in CrossX) { xs.Add(c - CrossHalf); xs.Add(c + CrossHalf); }
+        xs.Add(MapHalfW + 2f);
+        Color fc = new Color(0.97f, 0.96f, 0.9f, 1f);
+        for (int i = 0; i + 1 < xs.Count; i += 2)
+        {
+            float a = xs[i], b = xs[i + 1];
+            MakeBox("FenceRail", new Vector2((a + b) / 2, y), new Vector2(b - a, 0.05f), fc, 1);
+            for (float x = a + 0.1f; x < b; x += 0.4f)
+                MakeBox("FencePost", new Vector2(x, y), new Vector2(0.07f, 0.2f), fc, 1);
         }
     }
 
@@ -527,13 +631,13 @@ public class DeliveryGame : MonoBehaviour
 
     void OnStage(int s)
     {
-        int n = 2 * CarDensity();
+        int n = CarDensity() + 1;   // v2.5: 단계마다 6대 → 4대 (차가 너무 많다는 피드백)
         if (s == 1) SpawnCars(0, n);
         else if (s == 2) SpawnCars(1, n);
         else SpawnCars(2, n);
     }
 
-    float LimitFor(int s) { return s <= 1 ? 7f : (s == 2 ? 5f : 4f); }
+    float LimitFor(int s) { return s <= 1 ? 8f : (s == 2 ? 6.5f : 5f); }   // v2.5: 배송 제한시간 7/5/4 → 8/6.5/5초
 
     // ================= 로그인 (강의노트 실습 5) =================
     [System.Serializable]
@@ -651,6 +755,7 @@ public class DeliveryGame : MonoBehaviour
         if (noAdsBuyButton != null) noAdsBuyButton.interactable = on;
         if (clockBuyButton != null) clockBuyButton.interactable = on;
         if (helmetBuyButton != null) helmetBuyButton.interactable = on;
+        if (shoeBuyButton != null) shoeBuyButton.interactable = on;
     }
 
     // 코인, 상품 이름과 가격을 모듈에서 받아 표시 (가격을 코드에 적지 않음)
@@ -659,7 +764,7 @@ public class DeliveryGame : MonoBehaviour
         if (coinText == null) return;
         if (!DummyIAP.IsReady) { coinText.text = "코인 불러오는 중..."; return; }
         DummyProduct coin = DummyIAP.GetProduct("coin_100"), noAds = DummyIAP.GetProduct("no_ads");
-        coinText.text = "코인 " + DummyIAP.Coins + "   ·   보관함: 시계 " + invClock + ", 헬멧 " + invHelmet;
+        coinText.text = "코인 " + DummyIAP.Coins + "   ·   보관함: 시계 " + invClock + ", 헬멧 " + invHelmet + ", 신발 " + invShoe;
         if (coin != null) coinBuyText.text = coin.title + "\n" + coin.price;
         if (noAds != null) noAdsBuyText.text = DummyIAP.IsOwned("no_ads") ? "광고 제거\n구매 완료" : noAds.title + "\n" + noAds.price;
     }
@@ -685,6 +790,7 @@ public class DeliveryGame : MonoBehaviour
     // 코인 20개로 시계나 무적 헬멧을 산다. 서버에서 코인을 깎은 뒤에만 보관함에 넣는다
     public void BuyClock() { BuyItem(0); }
     public void BuyHelmet() { BuyItem(1); }
+    public void BuyShoe() { BuyItem(2); }
 
     void BuyItem(int type)
     {
@@ -696,7 +802,7 @@ public class DeliveryGame : MonoBehaviour
             spending = false;
             if (!ok) { shopStatus.text = "구매 안 됨: 코인 저장 실패"; return; }
             AddItem(type, 1);
-            shopStatus.text = (type == 0 ? "시계" : "무적 헬멧") + " 1개를 샀어요. 플레이 중 오른쪽 버튼으로 사용";
+            shopStatus.text = ItemNames[type] + " 1개를 샀어요. 플레이 중 " + (type + 1) + "번 키로 사용";
             RefreshShop();
         });
     }
@@ -704,27 +810,37 @@ public class DeliveryGame : MonoBehaviour
     void AddItem(int type, int n)
     {
         if (type == 0) { invClock += n; PlayerPrefs.SetInt("InvClock", invClock); }
-        else { invHelmet += n; PlayerPrefs.SetInt("InvHelmet", invHelmet); }
+        else if (type == 1) { invHelmet += n; PlayerPrefs.SetInt("InvHelmet", invHelmet); }
+        else { invShoe += n; PlayerPrefs.SetInt("InvShoe", invShoe); }
         PlayerPrefs.Save();
     }
 
-    // 플레이 중 아이템 버튼
-    public void UseClock()
+    int Inv(int type) { return type == 0 ? invClock : (type == 1 ? invHelmet : invShoe); }
+
+    // 플레이 중 아이템 사용 (1번 시계, 2번 헬멧, 3번 신발). 효과가 남아 있는 동안은 같은 아이템을 다시 못 씀
+    public void UseClock() { UseItem(0); }
+    public void UseHelmet() { UseItem(1); }
+    public void UseShoe() { UseItem(2); }
+
+    void UseItem(int type)
     {
-        if (!playing || invClock <= 0) return;
-        AddItem(0, -1);
-        timeLeft += ClockBonus;
+        if (!playing || Inv(type) <= 0) return;
+        if (type == 1 && invincibleTimer > 0) return;
+        if (type == 2 && speedTimer > 0) return;
+        AddItem(type, -1);
         Play(sItem);
-        ShowPopup(player.t.position + new Vector3(0, 0.9f, 0), "+5초!", Color.white);
+        if (type == 0) { timeLeft += ClockBonus; bonusTimer = 1.2f; }   // 타이머 옆에 '+5초'
+        else if (type == 1) invincibleTimer = HelmetTime;               // 남은 초는 아이템 칸 위에 표시
+        else speedTimer = ShoeTime;
     }
 
-    public void UseHelmet()
+    // 아이템 칸을 누른 순간 / 뗀 순간. 짧게 누르면 사용, 꾹 누르면(0.4초) 설명만 보여 줌
+    void SlotDown(int i) { pressSlot = i; pressTime = Time.unscaledTime; tipShown = false; }
+    void SlotUp(int i)
     {
-        if (!playing || stunTimer > 0 || invHelmet <= 0) return;
-        AddItem(1, -1);
-        invincibleTimer = HelmetTime;
-        Play(sItem);
-        ShowPopup(player.t.position + new Vector3(0, 0.9f, 0), "무적 3초!", Blue);
+        if (pressSlot == i && !tipShown) UseItem(i);
+        pressSlot = -1; tipShown = false;
+        if (tipPanel != null) tipPanel.SetActive(false);
     }
 
     // 다시 하기 (11강 실습 2, 4, 14): 조건을 모두 만족할 때만 전면 광고를 띄우고, 닫히면 Restart
@@ -764,15 +880,18 @@ public class DeliveryGame : MonoBehaviour
         AdStats.Instance.Count("rewarded");
         if (rewardKind == 0)
         {
-            int type = Random.value < 0.5f ? 0 : 1;
+            int type = Random.Range(0, 3);
             AddItem(type, 1);
-            resultText.text += "\n광고 보상: " + (type == 0 ? "시계" : "무적 헬멧") + " 1개 (다음 판에 사용)";
+            resultText.text += "\n광고 보상: " + ItemNames[type] + " 1개 (다음 판에 사용)";
         }
         else
         {
             DummyIAP.Earn(AdCoins, ok => { if (ok) resultText.text += "\n광고 보상: 코인 " + AdCoins + "개"; });
         }
     }
+
+    // 결과 화면에서 메인(시작 화면, 상점)으로
+    public void GoMain() { ShowStart(); }
 
     void Restart()
     {
@@ -784,7 +903,8 @@ public class DeliveryGame : MonoBehaviour
         urgentDone = itemsGot = 0;
         ClearItems();
         itemTimer = ItemFirst;
-        invincibleTimer = shakeTimer = graceTimer = 0f;
+        invincibleTimer = shakeTimer = graceTimer = speedTimer = bonusTimer = 0f;
+        pressSlot = -1; if (tipPanel != null) tipPanel.SetActive(false);
         stage = 0;
         timeLeft = GameTime;
         stunTimer = 0;
@@ -996,22 +1116,22 @@ public class DeliveryGame : MonoBehaviour
         // 아이템 (v2.5)
         if (invincibleTimer > 0) invincibleTimer -= dt;
         if (graceTimer > 0) graceTimer -= dt;
+        if (speedTimer > 0) speedTimer -= dt;
         UpdateItems(dt);
 
         // 플레이어 이동과 충돌
-        if (stunTimer > 0)
+        if (stunTimer > 0) stunTimer -= dt;
+        bool stunned = stunTimer > 0;   // 기절 중에도 천천히 움직일 수 있지만 배송은 못 함
         {
-            stunTimer -= dt;
-            player.sr.color = Mathf.Repeat(Time.time * 10f, 1f) < 0.5f ? Red : PlayerTint;
-        }
-        else
-        {
-            // 무적이면 반투명하게 깜빡임
             bool safe = invincibleTimer > 0 || graceTimer > 0;
-            player.sr.color = safe && Mathf.Repeat(Time.time * 8f, 1f) < 0.5f ? new Color(0.6f, 0.85f, 1f, 0.6f) : PlayerTint;
+            if (stunned) player.sr.color = Mathf.Repeat(Time.time * 10f, 1f) < 0.5f ? Red : PlayerTint;
+            else if (safe) player.sr.color = Mathf.Repeat(Time.time * 8f, 1f) < 0.5f ? new Color(0.6f, 0.85f, 1f, 0.6f) : PlayerTint;   // 무적이면 깜빡임
+            else if (speedTimer > 0) player.sr.color = Color.Lerp(PlayerTint, Yellow, 0.5f + 0.3f * Mathf.Sin(Time.time * 20f));   // 신발: 노랗게 번쩍
+            else player.sr.color = PlayerTint;
+            float moveMul = (stunned ? StunMoveMul : 1f) * (speedTimer > 0 ? ShoeMul : 1f);
             Vector2 old = player.t.position;
             Vector2 mv = ReadMove();
-            Vector2 p = old + mv * PlayerSpeed * dt;
+            Vector2 p = old + mv * PlayerSpeed * moveMul * dt;
             p.x = Mathf.Clamp(p.x, -MapHalfW + 0.3f, MapHalfW - 0.3f);
             p.y = Mathf.Clamp(p.y, SidewalkY - 0.4f, lanes[0] + RoadH / 2 - 0.2f);   // 맨 위 도로까지만 (위쪽 잔디 X)
             // 가로, 세로를 따로 움직여서 잔디에 막히면 그 방향만 멈춤
@@ -1042,11 +1162,11 @@ public class DeliveryGame : MonoBehaviour
 
             foreach (var c in cars)
             {
-                if (invincibleTimer > 0 || graceTimer > 0) break;    // 무적 헬멧, 또는 부딪힌 직후 잠깐 무적
+                if (stunned || invincibleTimer > 0 || graceTimer > 0) break;    // 무적 헬멧, 또는 부딪힌 직후 잠깐 무적
                 if (Overlap(player, c))
                 {
-                    stunTimer = StunTime;          // 1.5초 기절
-                    graceTimer = StunTime + HitGrace;   // 기절이 끝나고 1초 더 무적 (연속 기절 방지)
+                    stunTimer = StunTime;          // 1초 기절
+                    graceTimer = StunTime + HitGrace;   // 기절이 끝나고 0.5초 더 무적 (연속 기절 방지)
                     shakeTimer = 0.3f;             // 화면 흔들림
                     Play(sHit);
                     ShowPopup(player.t.position + new Vector3(0, 0.9f, 0), "쿵! 택배 -1", Red);
@@ -1060,6 +1180,7 @@ public class DeliveryGame : MonoBehaviour
         if (DeliverKey()) TryDeliver();
         if (ItemKey(1)) UseClock();      // 숫자 1: 시계 +5초
         if (ItemKey(2)) UseHelmet();     // 숫자 2: 무적 헬멧
+        if (ItemKey(3)) UseShoe();       // 숫자 3: 번개 신발
 
         // 배송 제한시간 (배송지마다 따로 흐름)
         for (int i = orders.Count - 1; i >= 0; i--)
@@ -1095,7 +1216,7 @@ public class DeliveryGame : MonoBehaviour
         if (itemTimer <= 0f && items.Count == 0)
         {
             itemTimer = ItemEvery;
-            SpawnItem(stage >= 2 && Random.value < 0.5f ? 1 : 0);   // 헬멧은 오토바이가 나오는 20초 이후부터
+            SpawnItem(stage >= 2 ? Random.Range(0, 3) : (Random.value < 0.5f ? 0 : 2));   // 헬멧은 오토바이가 나오는 20초 이후부터
         }
         for (int i = items.Count - 1; i >= 0; i--)
         {
@@ -1115,10 +1236,10 @@ public class DeliveryGame : MonoBehaviour
         float x = Mathf.Clamp(viewX + Random.Range(-viewHalf + 1f, viewHalf - 1f), -MapHalfW + 1f, MapHalfW - 1f);   // 지금 화면 안에
         float[] rows = { lanes[0], lanes[1], lanes[2], SidewalkY };
         float y = rows[Random.Range(0, rows.Length)];
-        var go = new GameObject(type == 0 ? "ItemClock" : "ItemHelmet");
+        var go = new GameObject("Item" + type);
         go.transform.position = new Vector3(x, y, 0f);
         var sr = go.AddComponent<SpriteRenderer>();
-        sr.sprite = type == 0 ? clockIcon : helmetIcon;
+        sr.sprite = type == 0 ? clockIcon : (type == 1 ? helmetIcon : shoeIcon);
         sr.color = Color.white;
         sr.sortingOrder = 6;
         if (spriteMat != null) sr.sharedMaterial = spriteMat;
@@ -1137,14 +1258,10 @@ public class DeliveryGame : MonoBehaviour
         // 먹으면 바로 쓰지 않고 아이템 칸에 넣음. 원할 때 1번(시계), 2번(헬멧) 키로 사용
         itemsGot++;
         Play(sItem);
-        if ((it.type == 0 ? invClock : invHelmet) >= ItemMax)
-        {
-            ShowPopup(it.t.position + new Vector3(0, 0.8f, 0), "아이템 칸이 가득!", Color.white);
-            return;
-        }
+        Vector3 above = player.t.position + new Vector3(0, 0.8f, 0);   // 안내 글자는 플레이어 머리 위
+        if (Inv(it.type) >= ItemMax) { ShowPopup(above, "아이템 칸이 가득!", Color.white); return; }
         AddItem(it.type, 1);
-        if (it.type == 0) ShowPopup(it.t.position + new Vector3(0, 0.8f, 0), "시계 획득! [1]", Color.white);
-        else ShowPopup(it.t.position + new Vector3(0, 0.8f, 0), "헬멧 획득! [2]", Blue);
+        ShowPopup(above, ItemNames[it.type] + " 획득! [" + (it.type + 1) + "]", Color.white);
     }
 
     void RemoveItem(int i)
@@ -1318,17 +1435,41 @@ public class DeliveryGame : MonoBehaviour
         timeText.transform.localScale = new Vector3(beat, beat, 1f);
         float mult = ComboMultiplier();
         infoText.text = "배송 " + success + "\n콤보 " + combo + (mult > 1f ? "  x" + mult.ToString("0.#") : "");
-        if (stunTimer > 0) hintText.text = "쿵! 급한 택배를 하나 잃어버렸다";
-        else if (invincibleTimer > 0) hintText.text = "무적 " + invincibleTimer.ToString("0.0") + "초! 차 사이를 뚫고 가세요";
+        if (stunTimer > 0) hintText.text = "쿵! 택배를 하나 잃었다. 잠깐 배송 불가";
         else if (HasUrgent() && ready < 0) hintText.text = "빨간 집은 급배송! 빨리 가면 점수 2배";
         else if (ready >= 0) hintText.text = "배송 버튼을 누르세요!";
         else if (orders.Count > 1) hintText.text = "배송지 2곳! 급한 곳부터 가세요";
         else hintText.text = "깜빡이는 배송지로 이동하세요";
         deliverImg.color = ready >= 0 ? Yellow : new Color(0.6f, 0.6f, 0.6f, 0.8f);
-        clockUseText.text = "x" + invClock;
-        helmetUseText.text = "x" + invHelmet;
-        clockUseIcon.color = invClock > 0 ? Color.white : new Color(1, 1, 1, 0.3f);
-        helmetUseIcon.color = invHelmet > 0 ? Color.white : new Color(1, 1, 1, 0.3f);
+        // 아이템 칸: 개수, 효과 남은 시간(어두운 부채꼴 + 칸 위 숫자)
+        for (int i = 0; i < 3; i++)
+        {
+            int n = Inv(i);
+            slotCount[i].text = "x" + n;
+            float left = i == 1 ? invincibleTimer : (i == 2 ? speedTimer : 0f);
+            float total = i == 1 ? HelmetTime : ShoeTime;
+            bool active = left > 0f;
+            slotIcon[i].color = n > 0 || active ? Color.white : new Color(1, 1, 1, 0.3f);
+            slotCool[i].fillAmount = active ? left / total : 0f;
+            slotTimer[i].text = active ? left.ToString("0.0") + "초" : "";
+            slotImg[i].color = active ? new Color(1f, 0.82f, 0.25f, 0.6f) : new Color(0, 0, 0, 0.45f);
+        }
+        // 시계 효과: 타이머 옆 '+5초'가 떠오르며 사라짐
+        if (bonusTimer > 0f)
+        {
+            bonusTimer -= Time.deltaTime;
+            bonusText.text = "+" + ClockBonus.ToString("0") + "초";
+            bonusText.color = new Color(1f, 0.82f, 0.25f, Mathf.Clamp01(bonusTimer / 0.5f));
+            bonusText.rectTransform.anchoredPosition = new Vector2(0, (1.2f - bonusTimer) * 14f);
+        }
+        else bonusText.text = "";
+        // 아이템 칸을 꾹 누르고 있으면 설명
+        if (pressSlot >= 0 && !tipShown && Time.unscaledTime - pressTime > 0.4f)
+        {
+            tipShown = true;
+            tipText.text = "<b>" + ItemNames[pressSlot] + "</b>  [" + (pressSlot + 1) + "번 키]\n" + ItemDesc[pressSlot];
+            tipPanel.SetActive(true);
+        }
     }
 
     // ================= 결과 화면 =================
@@ -1501,12 +1642,17 @@ public class DeliveryGame : MonoBehaviour
         scoreText = MakeText(top.transform, "점수 0", 24, TextAnchor.MiddleLeft, new Vector2(0, 0), new Vector2(0.4f, 1), new Vector2(16, 0));
         timeText = MakeText(top.transform, "60", 40, TextAnchor.MiddleCenter, new Vector2(0.35f, 0), new Vector2(0.65f, 1), Vector2.zero);
         infoText = MakeText(top.transform, "", 20, TextAnchor.MiddleRight, new Vector2(0.6f, 0), new Vector2(1, 1), new Vector2(-16, 0));
+        bonusText = MakeText(top.transform, "", 26, TextAnchor.MiddleLeft, new Vector2(0.58f, 0), new Vector2(0.75f, 1), Vector2.zero);   // 시계: 타이머 오른쪽
+        bonusText.raycastTarget = false;
         hintText = MakeText(root, "", 22, TextAnchor.MiddleCenter, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -100));
         hintText.rectTransform.sizeDelta = new Vector2(0, 40);
 
         // 하단 조작 영역: 왼쪽 가상 스틱
-        var stickBase = MakeImage("Stick", root, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f), new Vector2(110, 110), new Vector2(160, 160), new Color(1, 1, 1, 0.3f));
-        var knob = MakeImage("Knob", stickBase.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(70, 70), new Color(1, 1, 1, 0.85f));
+        // 둥근 바닥 + 화살표 4개로 '밀어서 움직이는 스틱'임을 보여 줌 (모바일 피드백)
+        var stickBase = MakeImage("Stick", root, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f), new Vector2(110, 110), new Vector2(170, 170), Color.white);
+        stickBase.sprite = stickSprite;
+        var knob = MakeImage("Knob", stickBase.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(72, 72), Color.white);
+        knob.sprite = knobSprite;
         knob.raycastTarget = false;
         stick = stickBase.gameObject.AddComponent<VirtualStick>();
         stick.knob = knob.rectTransform;
@@ -1517,13 +1663,20 @@ public class DeliveryGame : MonoBehaviour
         btn.onClick.AddListener(TryDeliver);
         MakeText(deliverImg.transform, "배송", 34, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero).color = Color.black;
         // 보관한 아이템 버튼 (배송 버튼 위, v2.5)
-        clockUseImg = MakeItemButton("UseClock", root, new Vector2(-145, 250), clockIcon, UseClock, out clockUseIcon, out clockUseText);
-        helmetUseImg = MakeItemButton("UseHelmet", root, new Vector2(-55, 250), helmetIcon, UseHelmet, out helmetUseIcon, out helmetUseText);
-        // 슬롯 왼쪽 위에 단축키 번호
-        var k1 = MakeText(clockUseImg.transform, "1", 20, TextAnchor.UpperLeft, Vector2.zero, Vector2.one, Vector2.zero);
-        k1.rectTransform.offsetMin = new Vector2(6, 0); k1.rectTransform.offsetMax = new Vector2(0, -2); k1.raycastTarget = false; k1.color = Yellow;
-        var k2 = MakeText(helmetUseImg.transform, "2", 20, TextAnchor.UpperLeft, Vector2.zero, Vector2.one, Vector2.zero);
-        k2.rectTransform.offsetMin = new Vector2(6, 0); k2.rectTransform.offsetMax = new Vector2(0, -2); k2.raycastTarget = false; k2.color = Yellow;
+        Sprite[] icons = { clockIcon, helmetIcon, shoeIcon };
+        for (int i = 0; i < 3; i++)
+        {
+            var bg = MakeItemSlot("Slot" + (i + 1), root, new Vector2(-235 + i * 90, 250), icons[i], i);
+            var kt = MakeText(bg.transform, (i + 1).ToString(), 20, TextAnchor.UpperLeft, Vector2.zero, Vector2.one, Vector2.zero);   // 단축키 번호
+            kt.rectTransform.offsetMin = new Vector2(6, 0); kt.rectTransform.offsetMax = new Vector2(0, -2); kt.raycastTarget = false; kt.color = Yellow;
+        }
+        // 꾹 눌렀을 때 뜨는 설명 (아이템 칸 위)
+        var tip = MakeImage("ItemTip", root, new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-12, 330), new Vector2(330, 84), new Color(0, 0, 0, 0.8f));
+        tip.raycastTarget = false;
+        tipText = MakeText(tip.transform, "", 20, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        tipText.raycastTarget = false;
+        tipPanel = tip.gameObject;
+        tipPanel.SetActive(false);
 
         // 결과 화면
         var dim = MakeImage("ResultPanel", root, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(0, 0, 0, 0.75f));
@@ -1544,9 +1697,13 @@ public class DeliveryGame : MonoBehaviour
         rankText.rectTransform.pivot = new Vector2(0.5f, 1f);
         rankText.rectTransform.anchoredPosition = new Vector2(0, -370);
         rankText.rectTransform.sizeDelta = new Vector2(0, 170);
-        var again = MakeImage("RestartButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(220, 64), Blue);
+        var again = MakeImage("RestartButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-70, 30), new Vector2(200, 64), Blue);
         again.gameObject.AddComponent<Button>().onClick.AddListener(RestartWithAd);
         MakeText(again.transform, "다시 하기", 28, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        // 메인으로 (상점에서 아이템을 사고 싶을 때)
+        var home = MakeImage("MainButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(110, 30), new Vector2(130, 64), Hex("#7A7F87"));
+        home.gameObject.AddComponent<Button>().onClick.AddListener(GoMain);
+        MakeText(home.transform, "메인·상점", 22, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
         // 보상형 광고 버튼 (11강 실습 5). 다시 하기 버튼 바로 위, 받는 것을 글자에 적음
         var dbl = MakeImage("DoubleButton", card.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-88, 104), new Vector2(168, 52), Orange);
         dbl.gameObject.AddComponent<Button>().onClick.AddListener(WatchAdForItem);
@@ -1567,7 +1724,7 @@ public class DeliveryGame : MonoBehaviour
         var st = MakeText(sdim.transform, "택배기사", 56, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 230));
         st.color = Yellow;
         MakeText(sdim.transform, "60초 배송", 40, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 165));
-        MakeText(sdim.transform, "1. 깜빡이는 집 앞 도로에서 배송 (최대 2곳)\n2. 잔디는 못 밟아요, 골목길로 건너기\n3. 아이템은 모아 두고 1번 시계 +5초, 2번 헬멧 무적\n4. 빨간 집은 급배송, 점수 2배", 20, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 48));
+        MakeText(sdim.transform, "1. 깜빡이는 집 앞 도로에서 배송 (최대 2곳)\n2. 잔디는 못 밟아요, 골목길로 건너기\n3. 아이템은 모아 두고 1 시계, 2 헬멧, 3 신발 (꾹 누르면 설명)\n4. 빨간 집은 급배송, 점수 2배", 20, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 48));
         startBestText = MakeText(sdim.transform, "", 26, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, -30));
         nameInput = MakeInput(sdim.transform, new Vector2(0, -100), new Vector2(260, 56), "이름 입력 (최대 " + NameMax + "자)");
         var startBtn = MakeImage("StartButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -190), new Vector2(240, 80), Yellow);
@@ -1583,33 +1740,41 @@ public class DeliveryGame : MonoBehaviour
         // 상점 (13강 실습 3). START 아래: 가진 코인, 상품 버튼 두 개, 구매 결과 안내
         coinText = MakeText(sdim.transform, "", 22, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, -258));
         coinText.color = Yellow;
-        var cBtn = MakeImage("CoinBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-174, -318), new Vector2(110, 64), new Color(1, 1, 1, 0.9f));
+        var cBtn = MakeImage("CoinBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-200, -318), new Vector2(96, 64), new Color(1, 1, 1, 0.9f));
         coinBuyButton = cBtn.gameObject.AddComponent<Button>();
         coinBuyButton.onClick.AddListener(BuyCoins);
-        coinBuyText = MakeText(cBtn.transform, "", 16, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        coinBuyText = MakeText(cBtn.transform, "", 14, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
         coinBuyText.color = Color.black;
-        var aBtn = MakeImage("NoAdsBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-58, -318), new Vector2(110, 64), new Color(1, 1, 1, 0.9f));
+        var aBtn = MakeImage("NoAdsBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-100, -318), new Vector2(96, 64), new Color(1, 1, 1, 0.9f));
         noAdsBuyButton = aBtn.gameObject.AddComponent<Button>();
         noAdsBuyButton.onClick.AddListener(BuyNoAds);
-        noAdsBuyText = MakeText(aBtn.transform, "", 16, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        noAdsBuyText = MakeText(aBtn.transform, "", 14, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
         noAdsBuyText.color = Color.black;
         // 코인으로 사는 아이템 (v2.5)
-        var kBtn = MakeImage("ClockBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(58, -318), new Vector2(110, 64), Yellow);
+        var kBtn = MakeImage("ClockBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -318), new Vector2(96, 64), Yellow);
         clockBuyButton = kBtn.gameObject.AddComponent<Button>();
         clockBuyButton.onClick.AddListener(BuyClock);
-        clockBuyText = MakeText(kBtn.transform, "시계\n코인 " + ItemPrice, 16, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        clockBuyText = MakeText(kBtn.transform, "시계\n코인 " + ItemPrice, 15, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
         clockBuyText.color = Color.black;
-        clockBuyText.rectTransform.offsetMin = new Vector2(36, 0);
-        var kIcon = MakeImage("Icon", kBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(4, 0), new Vector2(40, 40), Color.white);
+        clockBuyText.rectTransform.offsetMin = new Vector2(30, 0);
+        var kIcon = MakeImage("Icon", kBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(3, 0), new Vector2(32, 32), Color.white);
         kIcon.sprite = clockIcon; kIcon.raycastTarget = false;
-        var hBtn = MakeImage("HelmetBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(174, -318), new Vector2(110, 64), Yellow);
+        var hBtn = MakeImage("HelmetBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(100, -318), new Vector2(96, 64), Yellow);
         helmetBuyButton = hBtn.gameObject.AddComponent<Button>();
         helmetBuyButton.onClick.AddListener(BuyHelmet);
-        helmetBuyText = MakeText(hBtn.transform, "헬멧\n코인 " + ItemPrice, 16, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        helmetBuyText = MakeText(hBtn.transform, "헬멧\n코인 " + ItemPrice, 15, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
         helmetBuyText.color = Color.black;
-        helmetBuyText.rectTransform.offsetMin = new Vector2(36, 0);
-        var hIcon = MakeImage("Icon", hBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(4, 0), new Vector2(40, 40), Color.white);
+        helmetBuyText.rectTransform.offsetMin = new Vector2(30, 0);
+        var hIcon = MakeImage("Icon", hBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(3, 0), new Vector2(32, 32), Color.white);
         hIcon.sprite = helmetIcon; hIcon.raycastTarget = false;
+        var sBtn = MakeImage("ShoeBuyButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(200, -318), new Vector2(96, 64), Yellow);
+        shoeBuyButton = sBtn.gameObject.AddComponent<Button>();
+        shoeBuyButton.onClick.AddListener(BuyShoe);
+        shoeBuyText = MakeText(sBtn.transform, "신발\n코인 " + ItemPrice, 15, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero);
+        shoeBuyText.color = Color.black;
+        shoeBuyText.rectTransform.offsetMin = new Vector2(30, 0);
+        var sIcon = MakeImage("Icon", sBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(3, 0), new Vector2(32, 32), Color.white);
+        sIcon.sprite = shoeIcon; sIcon.raycastTarget = false;
         shopStatus = MakeText(sdim.transform, "", 19, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, -372));
         shopStatus.color = new Color(1, 1, 1, 0.85f);
         SetShopButtons(false);
@@ -1626,17 +1791,39 @@ public class DeliveryGame : MonoBehaviour
         loginStatus = MakeText(ldim.transform, "", 22, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, -110));
     }
 
-    // 플레이 중 아이템 버튼: 어두운 칸 + 아이템 그림 + 개수
-    Image MakeItemButton(string name, Transform parent, Vector2 pos, Sprite icon, UnityEngine.Events.UnityAction onClick, out Image iconImg, out Text count)
+    // 플레이 중 아이템 칸: 어두운 칸 + 그림 + 개수 + 효과 남은 시간(부채꼴, 칸 위 숫자)
+    // 짧게 누르면 사용, 꾹 누르면 설명 (Button 대신 EventTrigger로 누름/뗌을 따로 받음)
+    Image MakeItemSlot(string name, Transform parent, Vector2 pos, Sprite icon, int index)
     {
         var bg = MakeImage(name, parent, new Vector2(1, 0), new Vector2(1, 0), new Vector2(0.5f, 0.5f), pos, new Vector2(84, 84), new Color(0, 0, 0, 0.45f));
-        bg.gameObject.AddComponent<Button>().onClick.AddListener(onClick);
-        iconImg = MakeImage("Icon", bg.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 6), new Vector2(62, 62), Color.white);
+        var et = bg.gameObject.AddComponent<EventTrigger>();
+        var down = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+        down.callback.AddListener(_ => SlotDown(index));
+        et.triggers.Add(down);
+        var up = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
+        up.callback.AddListener(_ => SlotUp(index));
+        et.triggers.Add(up);
+        var iconImg = MakeImage("Icon", bg.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 6), new Vector2(62, 62), Color.white);
         iconImg.sprite = icon;
         iconImg.raycastTarget = false;
-        count = MakeText(bg.transform, "", 20, TextAnchor.LowerRight, Vector2.zero, Vector2.one, Vector2.zero);
+        var cool = MakeImage("Cool", bg.transform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(0, 0, 0, 0.55f));
+        cool.sprite = whiteSprite;
+        cool.type = Image.Type.Filled;
+        cool.fillMethod = Image.FillMethod.Radial360;
+        cool.fillOrigin = (int)Image.Origin360.Top;
+        cool.fillClockwise = false;
+        cool.fillAmount = 0f;
+        cool.raycastTarget = false;
+        var count = MakeText(bg.transform, "", 20, TextAnchor.LowerRight, Vector2.zero, Vector2.one, Vector2.zero);
         count.rectTransform.offsetMin = new Vector2(0, 2); count.rectTransform.offsetMax = new Vector2(-6, 0);
         count.raycastTarget = false;
+        // 칸 바로 위: 효과 남은 초
+        var timer = MakeText(bg.transform, "", 24, TextAnchor.LowerCenter, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 4));
+        timer.rectTransform.pivot = new Vector2(0.5f, 0f);
+        timer.rectTransform.sizeDelta = new Vector2(20, 34);
+        timer.color = Yellow;
+        timer.raycastTarget = false;
+        slotImg[index] = bg; slotIcon[index] = iconImg; slotCool[index] = cool; slotCount[index] = count; slotTimer[index] = timer;
         return bg;
     }
 
@@ -1753,11 +1940,13 @@ public class DeliveryGame : MonoBehaviour
 #if ENABLE_INPUT_SYSTEM
         var k = Keyboard.current;
         if (k == null) return false;
-        return n == 1 ? (k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)
-                      : (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame);
+        if (n == 1) return k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame;
+        if (n == 2) return k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame;
+        return k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame;
 #else
-        return n == 1 ? (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1))
-                      : (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2));
+        if (n == 1) return Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1);
+        if (n == 2) return Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2);
+        return Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3);
 #endif
     }
 
