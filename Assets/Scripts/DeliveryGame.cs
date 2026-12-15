@@ -1330,6 +1330,18 @@ public class DeliveryGame : MonoBehaviour
             coinDoubleButton.SetActive(adReady && DummyIAP.IsReady);   // 코인은 결제 모듈이 준비됐을 때만
         }
 
+        // 시작·로그인 화면에서는 스틱, 배송 버튼, 아이템 칸을 숨김 (상점 버튼과 겹치지 않게)
+        if (startPanel != null && loginPanel != null && stick != null)
+        {
+            bool showCtrl = !startPanel.activeSelf && !loginPanel.activeSelf;
+            if (stick.gameObject.activeSelf != showCtrl)
+            {
+                stick.gameObject.SetActive(showCtrl);
+                deliverImg.gameObject.SetActive(showCtrl);
+                for (int i = 0; i < 3; i++) if (slotImg[i] != null) slotImg[i].gameObject.SetActive(showCtrl);
+            }
+        }
+
         if (cam == null || player == null) return;
         viewHalf = cam.orthographicSize * cam.aspect;
         float maxX = Mathf.Max(0f, MapHalfW - viewHalf);
@@ -1724,7 +1736,7 @@ public class DeliveryGame : MonoBehaviour
         var st = MakeText(sdim.transform, "택배기사", 56, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 230));
         st.color = Yellow;
         MakeText(sdim.transform, "60초 배송", 40, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 165));
-        MakeText(sdim.transform, "1. 깜빡이는 집 앞 도로에서 배송 (최대 2곳)\n2. 잔디는 못 밟아요, 골목길로 건너기\n3. 아이템은 모아 두고 1 시계, 2 헬멧, 3 신발 (꾹 누르면 설명)\n4. 빨간 집은 급배송, 점수 2배", 20, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 48));
+        MakeText(sdim.transform, "1. 깜빡이는 집 앞 도로에서 배송 (최대 2곳)\n2. 잔디는 못 밟아요, 골목길로 건너기\n3. 아이템은 1·2·3번 키 (꾹 누르면 설명)\n4. 빨간 집은 급배송, 점수 2배", 20, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, 48));
         startBestText = MakeText(sdim.transform, "", 26, TextAnchor.MiddleCenter, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0, -30));
         nameInput = MakeInput(sdim.transform, new Vector2(0, -100), new Vector2(260, 56), "이름 입력 (최대 " + NameMax + "자)");
         var startBtn = MakeImage("StartButton", sdim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -190), new Vector2(240, 80), Yellow);
