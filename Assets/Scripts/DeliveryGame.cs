@@ -66,6 +66,7 @@ public class DeliveryGame : MonoBehaviour
     const float HelmetTime = 1.5f;     // 무적 헬멧: 1.5초 동안 차에 부딪혀도 기절하지 않음
     const float ShoeTime = 3f;         // 번개 신발: 3초 동안 빨라짐
     const float ShoeMul = 1.6f;        // 번개 신발 이동 속도 배율
+    static readonly string[] ItemKeys = { "clock", "helmet", "shoe" };   // 이벤트 기록용 이름 (소문자)
     static readonly string[] ItemNames = { "시계", "무적 헬멧", "번개 신발" };
     static readonly string[] ItemDesc = { "남은 시간 +5초", "1.5초 동안 차에 부딪혀도 기절하지 않아요", "3초 동안 이동 속도 1.6배" };
     const float UrgentChance = 0.25f;  // 20초 이후 새 배송지가 급배송일 확률
@@ -243,6 +244,10 @@ public class DeliveryGame : MonoBehaviour
         if (iap == null) iap = new GameObject("DummyIAP").AddComponent<DummyIAP>();
         if (string.IsNullOrEmpty(iap.dbUrl)) iap.dbUrl = FirebaseUrl;
         DummyIAP.labelFont = font;
+        // 네트워크 14강: 데이터 추적 모듈. 씬에 없으면 만들고 Db Url은 같은 주소
+        DummyAnalytics da = FindFirstObjectByType<DummyAnalytics>();
+        if (da == null) da = new GameObject("DummyAnalytics").AddComponent<DummyAnalytics>();
+        if (string.IsNullOrEmpty(da.dbUrl)) da.dbUrl = FirebaseUrl;
 
         invClock = PlayerPrefs.GetInt("InvClock", 0);     // 가지고 있는 아이템 (v2.5)
         invHelmet = PlayerPrefs.GetInt("InvHelmet", 0);
@@ -692,6 +697,7 @@ public class DeliveryGame : MonoBehaviour
         SetShopButtons(false);
         DummyIAP.OnChanged = RefreshShop;
         DummyIAP.Init(Uid, IdToken, OnShopReady);
+        DummyAnalytics.Init(Uid, IdToken);   // 14강: 로그인한 뒤 한 번. session_start 자동 기록 (토큰을 새로 받으면 같은 세션을 이어 감)
         if (goToMenu) { loginPanel.SetActive(false); ShowStart(); }
     }
 
@@ -775,6 +781,7 @@ public class DeliveryGame : MonoBehaviour
     // 결제가 끝나면 모듈이 부름. 결과 다섯 가지를 나눠서 안내 (실습 4, 6, 7)
     void OnPurchase(PurchaseResult result)
     {
+        DummyAnalytics.Log("purchase", "product", result.productId, "state", result.state.ToString());   // 14강: 성공뿐 아니라 취소, 실패도
         switch (result.state)
         {
             case PurchaseState.Success: shopStatus.text = "구매 완료"; break;
@@ -801,6 +808,7 @@ public class DeliveryGame : MonoBehaviour
         {
             spending = false;
             if (!ok) { shopStatus.text = "구매 안 됨: 코인 저장 실패"; return; }
+            DummyAnalytics.Log("coin_spend", "amount", ItemPrice, "where", ItemKeys[type]);   // 14강: 코인을 어느 아이템에 쓰는가
             AddItem(type, 1);
             shopStatus.text = ItemNames[type] + " 1개를 샀어요. 플레이 중 " + (type + 1) + "번 키로 사용";
             RefreshShop();
@@ -828,6 +836,7 @@ public class DeliveryGame : MonoBehaviour
         if (type == 1 && invincibleTimer > 0) return;
         if (type == 2 && speedTimer > 0) return;
         AddItem(type, -1);
+        DummyAnalytics.Log("item_use", "item", ItemKeys[type], "time_left", Mathf.CeilToInt(timeLeft));   // 14강: 어떤 아이템을 언제 쓰는가
         Play(sItem);
         if (type == 0) { timeLeft += ClockBonus; bonusTimer = 1.2f; }   // 타이머 옆에 '+5초'
         else if (type == 1) invincibleTimer = HelmetTime;               // 남은 초는 아이템 칸 위에 표시
@@ -854,6 +863,7 @@ public class DeliveryGame : MonoBehaviour
         {
             lastAdTime = Time.realtimeSinceStartup;
             AdStats.Instance.Count("interstitial");
+            DummyAnalytics.Log("ad_show", "kind", "interstitial");   // 14강
             DummyAds.Instance.ShowInterstitial(Restart);   // 괄호 없음: 광고가 닫히면 부를 함수를 넘김
         }
         else Restart();                                    // 광고가 없거나 조건이 안 맞으면 바로 다음 판
@@ -868,12 +878,14 @@ public class DeliveryGame : MonoBehaviour
     {
         if (doubled) return;
         rewardKind = kind;
+        DummyAnalytics.Log("ad_show", "kind", "rewarded");   // 14강
         DummyAds.Instance.ShowRewarded(OnRewardClosed);
     }
 
     void OnRewardClosed(bool earned)
     {
         if (!earned || doubled) return;   // 중간에 닫았으면 보상 없음, 두 번 오면 한 번만
+        DummyAnalytics.Log("ad_reward", "reward", rewardKind == 0 ? "item" : "coins");   // 14강: 끝까지 본 경우만
         doubled = true;
         doubleButton.SetActive(false);    // 한 판에 한 번만
         coinDoubleButton.SetActive(false);
@@ -916,6 +928,7 @@ public class DeliveryGame : MonoBehaviour
         resultPanel.SetActive(false);
         SetIme(false);
         playing = true;
+        DummyAnalytics.Log("game_start");   // 14강
     }
 
     // ================= 효과음 =================
@@ -1488,6 +1501,7 @@ public class DeliveryGame : MonoBehaviour
     void EndGame()
     {
         playing = false;
+        DummyAnalytics.Log("game_over", "score", score, "delivered", success);   // 14강: 판마다 한 번 (playing일 때만 불림)
         ClearItems();
         invincibleTimer = 0f;
         int best = PlayerPrefs.GetInt(BestKey, 0);
